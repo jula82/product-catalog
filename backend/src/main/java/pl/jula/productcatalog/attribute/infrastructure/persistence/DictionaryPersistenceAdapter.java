@@ -1,6 +1,7 @@
 
 package pl.jula.productcatalog.attribute.infrastructure.persistence;
 
+import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,13 +21,16 @@ public class DictionaryPersistenceAdapter implements DictionaryStore {
 
     private final DictionaryRepository repository;
     private final DictionaryMapper mapper;
+    private final EntityManager entityManager;
 
     public DictionaryPersistenceAdapter(
             DictionaryRepository repository,
-            DictionaryMapper mapper
+            DictionaryMapper mapper,
+            EntityManager entityManager
     ) {
         this.repository = repository;
         this.mapper = mapper;
+        this.entityManager = entityManager;
     }
 
     @Override
@@ -65,7 +69,7 @@ public class DictionaryPersistenceAdapter implements DictionaryStore {
             entity.setName(dictionary.name());
         } else {
             entity = mapper.toEntity(dictionary);
-            entity = repository.save(entity);
+            entityManager.persist(entity);
         }
 
         return mapper.toDomain(entity);
