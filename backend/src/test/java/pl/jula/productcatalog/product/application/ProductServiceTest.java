@@ -48,6 +48,9 @@ class ProductServiceTest {
         attributeService = mock(AttributeService.class);
         dictionaryValueStore = mock(DictionaryValueStore.class);
 
+        when(categoryService.getEffectiveAttributeIds(categoryId))
+                .thenReturn(Set.of(attributeId));
+
         productService = new ProductService(
                 productStore,
                 categoryService,
@@ -56,9 +59,15 @@ class ProductServiceTest {
         );
     }
 
+    private Category categoryMock() {
+        Category category = mock(Category.class);
+        when(category.getId()).thenReturn(categoryId);
+        return category;
+    }
+
     @Test
     void shouldCreateProductWithValidAttributeValues() {
-        Category category = mock(Category.class);
+        Category category = categoryMock();
 
         AttributeDefinition attribute = new AttributeDefinition(
                 attributeId,
@@ -72,7 +81,6 @@ class ProductServiceTest {
 
         when(productStore.findByEan(ean)).thenReturn(Optional.empty());
         when(categoryService.getById(categoryId)).thenReturn(category);
-        when(category.getAttributeIds()).thenReturn(Set.of(attributeId));
         when(attributeService.getById(attributeId)).thenReturn(attribute);
         when(productStore.save(any(Product.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -121,11 +129,12 @@ class ProductServiceTest {
 
     @Test
     void shouldRejectAttributeNotAssignedToCategory() {
-        Category category = mock(Category.class);
+        Category category = categoryMock();
 
         when(productStore.findByEan(ean)).thenReturn(Optional.empty());
         when(categoryService.getById(categoryId)).thenReturn(category);
-        when(category.getAttributeIds()).thenReturn(Set.of());
+        when(categoryService.getEffectiveAttributeIds(categoryId))
+                .thenReturn(Set.of());
 
         assertThrows(IllegalArgumentException.class, () ->
                 productService.create(
@@ -145,7 +154,7 @@ class ProductServiceTest {
 
     @Test
     void shouldRejectValueWithIncorrectAttributeType() {
-        Category category = mock(Category.class);
+        Category category = categoryMock();
 
         AttributeDefinition attribute = new AttributeDefinition(
                 attributeId,
@@ -159,7 +168,6 @@ class ProductServiceTest {
 
         when(productStore.findByEan(ean)).thenReturn(Optional.empty());
         when(categoryService.getById(categoryId)).thenReturn(category);
-        when(category.getAttributeIds()).thenReturn(Set.of(attributeId));
         when(attributeService.getById(attributeId)).thenReturn(attribute);
 
         assertThrows(IllegalArgumentException.class, () ->
@@ -180,7 +188,7 @@ class ProductServiceTest {
 
     @Test
     void shouldActivateProductWithRequiredAttributes() {
-        Category category = mock(Category.class);
+        Category category = categoryMock();
 
         AttributeDefinition attribute = new AttributeDefinition(
                 attributeId,
@@ -203,7 +211,6 @@ class ProductServiceTest {
 
         when(productStore.findById(productId)).thenReturn(Optional.of(product));
         when(categoryService.getById(categoryId)).thenReturn(category);
-        when(category.getAttributeIds()).thenReturn(Set.of(attributeId));
         when(attributeService.getById(attributeId)).thenReturn(attribute);
         when(productStore.save(any(Product.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -216,7 +223,7 @@ class ProductServiceTest {
 
     @Test
     void shouldNotActivateProductWithoutRequiredAttributes() {
-        Category category = mock(Category.class);
+        Category category = categoryMock();
 
         AttributeDefinition attribute = new AttributeDefinition(
                 attributeId,
@@ -239,7 +246,6 @@ class ProductServiceTest {
 
         when(productStore.findById(productId)).thenReturn(Optional.of(product));
         when(categoryService.getById(categoryId)).thenReturn(category);
-        when(category.getAttributeIds()).thenReturn(Set.of(attributeId));
         when(attributeService.getById(attributeId)).thenReturn(attribute);
 
         assertThrows(IllegalStateException.class, () ->
@@ -252,7 +258,7 @@ class ProductServiceTest {
 
     @Test
     void shouldRejectBlankTextAttributeValue() {
-        Category category = mock(Category.class);
+        Category category = categoryMock();
 
         AttributeDefinition attribute = new AttributeDefinition(
                 attributeId,
@@ -266,7 +272,6 @@ class ProductServiceTest {
 
         when(productStore.findByEan(ean)).thenReturn(Optional.empty());
         when(categoryService.getById(categoryId)).thenReturn(category);
-        when(category.getAttributeIds()).thenReturn(Set.of(attributeId));
         when(attributeService.getById(attributeId)).thenReturn(attribute);
 
         assertThrows(IllegalArgumentException.class, () ->
@@ -287,7 +292,7 @@ class ProductServiceTest {
 
     @Test
     void shouldRejectMultipleValuesForSingleValueAttribute() {
-        Category category = mock(Category.class);
+        Category category = categoryMock();
 
         AttributeDefinition attribute = new AttributeDefinition(
                 attributeId,
@@ -301,7 +306,6 @@ class ProductServiceTest {
 
         when(productStore.findByEan(ean)).thenReturn(Optional.empty());
         when(categoryService.getById(categoryId)).thenReturn(category);
-        when(category.getAttributeIds()).thenReturn(Set.of(attributeId));
         when(attributeService.getById(attributeId)).thenReturn(attribute);
 
         assertThrows(IllegalArgumentException.class, () ->
@@ -321,7 +325,7 @@ class ProductServiceTest {
 
     @Test
     void shouldRejectDuplicatePositionsForMultiValueAttribute() {
-        Category category = mock(Category.class);
+        Category category = categoryMock();
 
         AttributeDefinition attribute = new AttributeDefinition(
                 attributeId,
@@ -335,7 +339,6 @@ class ProductServiceTest {
 
         when(productStore.findByEan(ean)).thenReturn(Optional.empty());
         when(categoryService.getById(categoryId)).thenReturn(category);
-        when(category.getAttributeIds()).thenReturn(Set.of(attributeId));
         when(attributeService.getById(attributeId)).thenReturn(attribute);
 
         assertThrows(IllegalArgumentException.class, () ->
@@ -355,7 +358,7 @@ class ProductServiceTest {
 
     @Test
     void shouldRejectNullAttributeValuesList() {
-        Category category = mock(Category.class);
+        Category category = categoryMock();
 
         when(productStore.findByEan(ean)).thenReturn(Optional.empty());
         when(categoryService.getById(categoryId)).thenReturn(category);
@@ -374,7 +377,7 @@ class ProductServiceTest {
 
     @Test
     void shouldRejectDictionaryValueThatDoesNotExist() {
-        Category category = mock(Category.class);
+        Category category = categoryMock();
 
         UUID dictionaryId = UUID.randomUUID();
         UUID dictionaryValueId = UUID.randomUUID();
@@ -391,7 +394,6 @@ class ProductServiceTest {
 
         when(productStore.findByEan(ean)).thenReturn(Optional.empty());
         when(categoryService.getById(categoryId)).thenReturn(category);
-        when(category.getAttributeIds()).thenReturn(Set.of(attributeId));
         when(attributeService.getById(attributeId)).thenReturn(attribute);
         when(dictionaryValueStore.findById(dictionaryValueId))
                 .thenReturn(Optional.empty());
@@ -414,7 +416,7 @@ class ProductServiceTest {
 
     @Test
     void shouldRejectDictionaryValueFromAnotherDictionary() {
-        Category category = mock(Category.class);
+        Category category = categoryMock();
 
         UUID dictionaryId = UUID.randomUUID();
         UUID anotherDictionaryId = UUID.randomUUID();
@@ -438,7 +440,6 @@ class ProductServiceTest {
 
         when(productStore.findByEan(ean)).thenReturn(Optional.empty());
         when(categoryService.getById(categoryId)).thenReturn(category);
-        when(category.getAttributeIds()).thenReturn(Set.of(attributeId));
         when(attributeService.getById(attributeId)).thenReturn(attribute);
         when(dictionaryValueStore.findById(dictionaryValueId))
                 .thenReturn(Optional.of(dictionaryValue));
@@ -459,7 +460,7 @@ class ProductServiceTest {
         verify(productStore, never()).save(any());
     }
 
-        @Test
+    @Test
     void shouldDeleteExistingProduct() {
         Product product = new Product(
                 productId,

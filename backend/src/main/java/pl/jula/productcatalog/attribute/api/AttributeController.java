@@ -1,3 +1,4 @@
+
 package pl.jula.productcatalog.attribute.api;
 
 import jakarta.validation.Valid;
@@ -5,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import pl.jula.productcatalog.attribute.api.dto.AttributeResponse;
 import pl.jula.productcatalog.attribute.api.dto.CreateAttributeRequest;
+import pl.jula.productcatalog.attribute.api.dto.UpdateAttributeRequest;
 import pl.jula.productcatalog.attribute.api.mapper.AttributeApiMapper;
 import pl.jula.productcatalog.attribute.application.AttributeService;
 
@@ -34,6 +36,23 @@ public class AttributeController {
         return mapper.toResponse(
                 attributeService.create(
                         request.code(),
+                        request.name(),
+                        request.type(),
+                        request.required(),
+                        request.multiValue(),
+                        request.dictionaryId()
+                )
+        );
+    }
+
+    @PutMapping("/{id}")
+    public AttributeResponse update(
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateAttributeRequest request
+    ) {
+        return mapper.toResponse(
+                attributeService.update(
+                        id,
                         request.name(),
                         request.type(),
                         request.required(),

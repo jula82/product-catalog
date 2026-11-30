@@ -1,6 +1,8 @@
 
 package pl.jula.productcatalog.product.application.port;
 
+import pl.jula.productcatalog.product.application.ProductPage;
+import pl.jula.productcatalog.product.application.ProductSearchCriteria;
 import pl.jula.productcatalog.product.domain.Product;
 
 import java.util.List;
@@ -14,6 +16,8 @@ public interface ProductStore {
     Optional<Product> findByEan(String ean);
 
     List<Product> findAll();
+
+    ProductPage<Product> search(ProductSearchCriteria criteria);
 
     Product save(Product product);
 

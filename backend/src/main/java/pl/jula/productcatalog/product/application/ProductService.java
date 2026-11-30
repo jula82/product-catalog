@@ -98,6 +98,11 @@ public class ProductService {
         return productStore.findAll();
     }
 
+    @Transactional(readOnly = true)
+    public ProductPage<Product> search(ProductSearchCriteria criteria) {
+        return productStore.search(criteria);
+    }
+
     public Product rename(UUID id, String newName) {
         Product product = getById(id);
         product.rename(newName);
@@ -174,7 +179,8 @@ public class ProductService {
             );
         }
 
-        Set<UUID> allowedAttributeIds = category.getAttributeIds();
+        Set<UUID> allowedAttributeIds =
+                categoryService.getEffectiveAttributeIds(category.getId());
 
         Map<UUID, Set<Integer>> positionsByAttribute = new HashMap<>();
 
@@ -219,7 +225,6 @@ public class ProductService {
             }
         }
     }
-
 
     private void validateValueType(
             AttributeDefinition attribute,
@@ -267,7 +272,10 @@ public class ProductService {
     private Set<UUID> getRequiredAttributeIds(Category category) {
         Set<UUID> requiredIds = new HashSet<>();
 
-        for (UUID attributeId : category.getAttributeIds()) {
+        Set<UUID> effectiveAttributeIds =
+                categoryService.getEffectiveAttributeIds(category.getId());
+
+        for (UUID attributeId : effectiveAttributeIds) {
             AttributeDefinition attribute =
                     attributeService.getById(attributeId);
 

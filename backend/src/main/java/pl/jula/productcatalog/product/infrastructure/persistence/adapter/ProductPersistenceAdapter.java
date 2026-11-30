@@ -2,9 +2,14 @@
 package pl.jula.productcatalog.product.infrastructure.persistence.adapter;
 
 import jakarta.persistence.EntityManager;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import pl.jula.productcatalog.product.application.ProductPage;
+import pl.jula.productcatalog.product.application.ProductSearchCriteria;
 import pl.jula.productcatalog.product.application.port.ProductStore;
 import pl.jula.productcatalog.product.domain.Product;
 import pl.jula.productcatalog.product.infrastructure.persistence.entity.ProductAttributeValueEntity;
@@ -14,8 +19,11 @@ import pl.jula.productcatalog.product.infrastructure.persistence.repository.Prod
 import pl.jula.productcatalog.product.infrastructure.persistence.repository.ProductRepository;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Repository
 @Transactional
@@ -57,6 +65,82 @@ public class ProductPersistenceAdapter implements ProductStore {
                 .stream()
                 .map(this::toDomain)
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProductPage<Product> search(ProductSearchCriteria criteria) {
+        String sortProperty = switch (criteria.sortBy()) {
+            case "name" -> "name";
+            case "updatedAt" -> "updatedAt";
+            default -> throw new IllegalArgumentException(
+                    "Unsupported sort field: " + criteria.sortBy()
+            );
+        };
+
+        Sort.Direction direction;
+
+        try {
+            direction = Sort.Direction.valueOf(
+                    criteria.direction().toUpperCase(Locale.ROOT)
+            );
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException(
+                    "Sort direction must be ASC or DESC"
+            );
+        }
+
+        String query = criteria.query() == null
+                ? null
+                : criteria.query().trim();
+
+        if (query != null && query.isEmpty()) {
+            query = null;
+        }
+
+        PageRequest pageRequest = PageRequest.of(
+                criteria.page(),
+                criteria.size(),
+                Sort.by(direction, sortProperty)
+        );
+
+        Page<ProductEntity> productPage =
+                productRepository.search(query, pageRequest);
+
+        List<UUID> productIds = productPage.getContent()
+                .stream()
+                .map(ProductEntity::getId)
+                .toList();
+
+        List<ProductAttributeValueEntity> allValues =
+                productIds.isEmpty()
+                        ? List.of()
+                        : valueRepository.findAllByProductIdIn(productIds);
+
+        Map<UUID, List<ProductAttributeValueEntity>> valuesByProductId =
+                allValues.stream()
+                        .collect(Collectors.groupingBy(
+                                ProductAttributeValueEntity::getProductId
+                        ));
+
+        List<Product> products = productPage.getContent()
+                .stream()
+                .map(entity -> productMapper.toDomain(
+                        entity,
+                        valuesByProductId.getOrDefault(
+                                entity.getId(),
+                                List.of()
+                        )
+                ))
+                .toList();
+
+        return new ProductPage<>(
+                products,
+                productPage.getNumber(),
+                productPage.getSize(),
+                productPage.getTotalElements(),
+                productPage.getTotalPages()
+        );
     }
 
     @Override

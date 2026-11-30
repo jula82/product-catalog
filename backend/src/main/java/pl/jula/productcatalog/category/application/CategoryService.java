@@ -9,6 +9,7 @@ import pl.jula.productcatalog.category.application.port.out.CategoryStore;
 import pl.jula.productcatalog.category.domain.Category;
 import pl.jula.productcatalog.shared.domain.ResourceNotFoundException;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -56,6 +57,35 @@ public class CategoryService {
     @Transactional(readOnly = true)
     public List<Category> getAll() {
         return categoryStore.findAll();
+    }
+
+    @Transactional(readOnly = true)
+    public Set<UUID> getEffectiveAttributeIds(UUID categoryId) {
+        Set<UUID> effectiveAttributeIds = new HashSet<>();
+        Set<UUID> visitedCategoryIds = new HashSet<>();
+
+        Category currentCategory = getById(categoryId);
+
+        while (currentCategory != null) {
+            if (!visitedCategoryIds.add(currentCategory.getId())) {
+                throw new IllegalStateException(
+                        "Cycle detected in category hierarchy: "
+                                + currentCategory.getId()
+                );
+            }
+
+            effectiveAttributeIds.addAll(
+                    currentCategory.getAttributeIds()
+            );
+
+            UUID parentId = currentCategory.getParentId();
+
+            currentCategory = parentId == null
+                    ? null
+                    : getById(parentId);
+        }
+
+        return Set.copyOf(effectiveAttributeIds);
     }
 
     public Category rename(UUID id, String newName) {

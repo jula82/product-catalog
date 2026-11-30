@@ -42,6 +42,50 @@ public class AttributeService {
             );
         }
 
+        validateDictionary(type, dictionaryId);
+
+        AttributeDefinition attribute = new AttributeDefinition(
+                UUID.randomUUID(),
+                code,
+                name,
+                type,
+                required,
+                multiValue,
+                dictionaryId
+        );
+
+        return attributeStore.save(attribute);
+    }
+
+    public AttributeDefinition update(
+            UUID id,
+            String name,
+            AttributeType type,
+            boolean required,
+            boolean multiValue,
+            UUID dictionaryId
+    ) {
+        AttributeDefinition existing = getById(id);
+
+        validateDictionary(type, dictionaryId);
+
+        AttributeDefinition updated = new AttributeDefinition(
+                existing.id(),
+                existing.code(),
+                name,
+                type,
+                required,
+                multiValue,
+                dictionaryId
+        );
+
+        return attributeStore.save(updated);
+    }
+
+    private void validateDictionary(
+            AttributeType type,
+            UUID dictionaryId
+    ) {
         if (type == AttributeType.DICTIONARY) {
             if (dictionaryId == null) {
                 throw new IllegalArgumentException(
@@ -58,18 +102,6 @@ public class AttributeService {
                     "Dictionary ID can only be set for DICTIONARY attributes."
             );
         }
-
-        AttributeDefinition attribute = new AttributeDefinition(
-                UUID.randomUUID(),
-                code,
-                name,
-                type,
-                required,
-                multiValue,
-                dictionaryId
-        );
-
-        return attributeStore.save(attribute);
     }
 
     @Transactional(readOnly = true)
