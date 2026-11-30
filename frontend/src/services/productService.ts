@@ -1,6 +1,25 @@
-
 import { apiRequest } from '../lib/api'
 import type { Product, ProductAttributeValue } from '../types/product'
+
+export interface ProductPage {
+  content: Product[]
+  page: number
+  size: number
+  totalElements: number
+  totalPages: number
+}
+
+export interface ProductSearchParams {
+  query?: string
+  categoryId?: string
+  status?: 'DRAFT' | 'ACTIVE'
+  attributeId?: string
+  dictionaryValueId?: string
+  page?: number
+  size?: number
+  sortBy?: 'name' | 'updatedAt'
+  direction?: 'ASC' | 'DESC'
+}
 
 export interface CreateProductRequest {
   ean: string
@@ -19,8 +38,26 @@ export interface ChangeProductCategoryRequest {
 }
 
 export const productService = {
-  getAll(): Promise<Product[]> {
-    return apiRequest<Product[]>('/products')
+  getAll(params: ProductSearchParams = {}): Promise<ProductPage> {
+    const searchParams = new URLSearchParams()
+
+    if (params.query) searchParams.set('query', params.query)
+    if (params.categoryId) searchParams.set('categoryId', params.categoryId)
+    if (params.status) searchParams.set('status', params.status)
+    if (params.attributeId) searchParams.set('attributeId', params.attributeId)
+    if (params.dictionaryValueId) {
+      searchParams.set('dictionaryValueId', params.dictionaryValueId)
+    }
+    if (params.page !== undefined) searchParams.set('page', String(params.page))
+    if (params.size !== undefined) searchParams.set('size', String(params.size))
+    if (params.sortBy) searchParams.set('sortBy', params.sortBy)
+    if (params.direction) searchParams.set('direction', params.direction)
+
+    const queryString = searchParams.toString()
+
+    return apiRequest<ProductPage>(
+      `/products${queryString ? `?${queryString}` : ''}`,
+    )
   },
 
   getById(id: string): Promise<Product> {

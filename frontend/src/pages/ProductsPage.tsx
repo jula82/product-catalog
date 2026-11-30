@@ -1,15 +1,41 @@
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { apiRequest } from '../lib/api'
 import { attributeService } from '../services/attributeService'
 import { categoryService } from '../services/categoryService'
+import type { ProductPage } from '../services/productService'
 import { productService } from '../services/productService'
 import type { Attribute } from '../types/attribute'
 import type { Category } from '../types/category'
 import type { Product, ProductAttributeValue } from '../types/product'
 
+const PAGE_SIZE = 2
+
 function ProductsPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const urlParams = searchParams.toString()
+
+  const query = searchParams.get('query') ?? ''
+  const selectedCategoryId = searchParams.get('categoryId') ?? ''
+  const statusParam = searchParams.get('status') ?? ''
+  const selectedStatus =
+    statusParam === 'DRAFT' || statusParam === 'ACTIVE' ? statusParam : ''
+  const selectedAttributeId = searchParams.get('attributeId') ?? ''
+  const selectedDictionaryValueId =
+    searchParams.get('dictionaryValueId') ?? ''
+  const sortByParam = searchParams.get('sortBy')
+  const sortBy = sortByParam === 'name' ? 'name' : 'updatedAt'
+  const directionParam = searchParams.get('direction')
+  const direction = directionParam === 'ASC' ? 'ASC' : 'DESC'
+  const currentPage = Math.max(
+    0,
+    Number.parseInt(searchParams.get('page') ?? '0', 10) || 0,
+  )
+
   const [products, setProducts] = useState<Product[]>([])
+  const [productPage, setProductPage] = useState<ProductPage | null>(null)
+
   const [categories, setCategories] = useState<Category[]>([])
   const [attributes, setAttributes] = useState<Attribute[]>([])
   const [dictionaryValues, setDictionaryValues] = useState<
@@ -37,19 +63,65 @@ function ProductsPage() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [attributeValues, setAttributeValues] = useState<ProductAttributeValue[]>([])
 
-  async function loadData() {
+  function updateUrl(
+    updates: Record<string, string | null>,
+    resetPage = true,
+  ) {
+    const nextParams = new URLSearchParams(searchParams)
+
+    Object.entries(updates).forEach(([key, value]) => {
+      if (value === null || value === '') {
+        nextParams.delete(key)
+      } else {
+        nextParams.set(key, value)
+      }
+    })
+
+    if (resetPage) {
+      nextParams.delete('page')
+    }
+
+    setSearchParams(nextParams, { replace: true })
+  }
+
+  const loadData = useCallback(async () => {
+    const params = new URLSearchParams(urlParams)
+    const page = Math.max(
+      0,
+      Number.parseInt(params.get('page') ?? '0', 10) || 0,
+    )
+
+    const status = params.get('status')
+    const sort = params.get('sortBy')
+    const sortDirection = params.get('direction')
+
     try {
       setLoading(true)
       setError(null)
 
       const [productsData, categoriesData, attributesData] =
         await Promise.all([
-          productService.getAll(),
+          productService.getAll({
+            query: params.get('query') || undefined,
+            categoryId: params.get('categoryId') || undefined,
+            status:
+              status === 'DRAFT' || status === 'ACTIVE'
+                ? status
+                : undefined,
+            attributeId: params.get('attributeId') || undefined,
+            dictionaryValueId:
+              params.get('dictionaryValueId') || undefined,
+            page,
+            size: PAGE_SIZE,
+            sortBy: sort === 'name' ? 'name' : 'updatedAt',
+            direction: sortDirection === 'ASC' ? 'ASC' : 'DESC',
+          }),
           categoryService.getAll(),
           attributeService.getAll(),
         ])
 
-      setProducts(productsData)
+      setProducts(productsData.content)
+      setProductPage(productsData)
       setCategories(categoriesData)
       setAttributes(attributesData)
     } catch (err) {
@@ -57,11 +129,11 @@ function ProductsPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [urlParams])
 
   useEffect(() => {
     void loadData()
-  }, [])
+  }, [loadData])
 
   useEffect(() => {
     async function loadDictionaryValues() {
@@ -131,6 +203,20 @@ function ProductsPage() {
       effectiveAttributeIds.has(attribute.id),
     )
   }
+
+  const dictionaryFilterAttributes = (
+    selectedCategoryId
+      ? getProductAttributes(selectedCategoryId)
+      : attributes
+  ).filter((attribute) => attribute.type === 'DICTIONARY')
+
+  const selectedFilterAttribute = dictionaryFilterAttributes.find(
+    (attribute) => attribute.id === selectedAttributeId,
+  )
+
+  const availableDictionaryValues = selectedFilterAttribute?.dictionaryId
+    ? dictionaryValues[selectedFilterAttribute.dictionaryId] ?? []
+    : []
 
   function prepareAttributeValuesForCategory(
     selectedCategoryId: string,
@@ -436,7 +522,10 @@ function ProductsPage() {
       setCategoryId('')
       setShowForm(false)
 
-      await loadData()
+      updateUrl({ page: null })
+      if (currentPage === 0) {
+        await loadData()
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create product.')
     } finally {
@@ -586,6 +675,142 @@ function ProductsPage() {
 
       {error && <p className="error-message">{error}</p>}
 
+      <section className="product-filters">
+        <label>
+          Search name or EAN
+          <input
+            type="search"
+            value={query}
+            onChange={(event) =>
+              updateUrl({ query: event.target.value || null })
+            }
+            placeholder="Search products..."
+          />
+        </label>
+
+        <label>
+          Category
+          <select
+            value={selectedCategoryId}
+            onChange={(event) => {
+              const nextCategoryId = event.target.value
+              const allowedIds = nextCategoryId
+                ? getEffectiveAttributeIds(nextCategoryId)
+                : null
+
+              const currentAttributeIsAllowed =
+                !selectedAttributeId ||
+                !allowedIds ||
+                allowedIds.has(selectedAttributeId)
+
+              updateUrl({
+                categoryId: nextCategoryId || null,
+                attributeId: currentAttributeIsAllowed
+                  ? selectedAttributeId || null
+                  : null,
+                dictionaryValueId: currentAttributeIsAllowed
+                  ? selectedDictionaryValueId || null
+                  : null,
+              })
+            }}
+          >
+            <option value="">All categories</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label>
+          Status
+          <select
+            value={selectedStatus}
+            onChange={(event) =>
+              updateUrl({ status: event.target.value || null })
+            }
+          >
+            <option value="">All statuses</option>
+            <option value="DRAFT">Draft</option>
+            <option value="ACTIVE">Active</option>
+          </select>
+        </label>
+
+        <label>
+          Dictionary attribute
+          <select
+            value={selectedAttributeId}
+            onChange={(event) =>
+              updateUrl({
+                attributeId: event.target.value || null,
+                dictionaryValueId: null,
+              })
+            }
+          >
+            <option value="">All attributes</option>
+            {dictionaryFilterAttributes.map((attribute) => (
+              <option key={attribute.id} value={attribute.id}>
+                {attribute.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label>
+          Attribute value
+          <select
+            value={selectedDictionaryValueId}
+            onChange={(event) =>
+              updateUrl({
+                dictionaryValueId: event.target.value || null,
+              })
+            }
+            disabled={!selectedAttributeId}
+          >
+            <option value="">All values</option>
+            {availableDictionaryValues.map((value) => (
+              <option key={value.id} value={value.id}>
+                {value.value}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label>
+          Sort by
+          <select
+            value={sortBy}
+            onChange={(event) =>
+              updateUrl({ sortBy: event.target.value })
+            }
+          >
+            <option value="updatedAt">Last modified</option>
+            <option value="name">Product name</option>
+          </select>
+        </label>
+
+        <label>
+          Direction
+          <select
+            value={direction}
+            onChange={(event) =>
+              updateUrl({ direction: event.target.value })
+            }
+          >
+            <option value="DESC">Descending</option>
+            <option value="ASC">Ascending</option>
+          </select>
+        </label>
+
+        <button
+          type="button"
+          onClick={() => setSearchParams(new URLSearchParams(), { replace: true })}
+        >
+          Clear filters
+        </button>
+      </section>
+
       {showForm && (
         <form className="product-form" onSubmit={handleSubmit}>
           <h2>New product</h2>
@@ -681,10 +906,7 @@ function ProductsPage() {
 
                 setAttributeValues((current) =>
                   selectedId
-                    ? prepareAttributeValuesForCategory(
-                        selectedId,
-                        current,
-                      )
+                    ? prepareAttributeValuesForCategory(selectedId, current)
                     : [],
                 )
               }}
@@ -737,80 +959,119 @@ function ProductsPage() {
 
       {!loading && products.length === 0 && (
         <div className="empty-state">
-          <h2>No products yet</h2>
-          <p>Add your first product to the catalog.</p>
+          <h2>No products found</h2>
+          <p>Try changing or clearing the filters.</p>
         </div>
       )}
 
       {!loading && products.length > 0 && (
-        <div className="table-container">
-          <table className="products-table">
-            <thead>
-              <tr>
-                <th>Product name</th>
-                <th>EAN</th>
-                <th>Category</th>
-                <th>Status</th>
-                <th>Last modified</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
+        <>
+          <div className="table-container">
+            <table className="products-table">
+              <thead>
+                <tr>
+                  <th>Product name</th>
+                  <th>EAN</th>
+                  <th>Category</th>
+                  <th>Status</th>
+                  <th>Last modified</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
 
-            <tbody>
-              {products.map((product) => (
-                <tr key={product.id}>
-                  <td className="product-name">{product.name}</td>
-                  <td>{product.ean}</td>
-                  <td>{getCategoryName(product.categoryId)}</td>
-                  <td>
-                    <span className={`status status--${product.status.toLowerCase()}`}>
-                      {product.status}
-                    </span>
-                  </td>
-                  <td>{new Date(product.modifiedAt).toLocaleString('pl-PL')}</td>
-                  <td>
-                    <button type="button" onClick={() => startEditing(product)}>
-                      Edit attributes
-                    </button>
+              <tbody>
+                {products.map((product) => (
+                  <tr key={product.id}>
+                    <td className="product-name">{product.name}</td>
+                    <td>{product.ean}</td>
+                    <td>{getCategoryName(product.categoryId)}</td>
+                    <td>
+                      <span className={`status status--${product.status.toLowerCase()}`}>
+                        {product.status}
+                      </span>
+                    </td>
+                    <td>{new Date(product.modifiedAt).toLocaleString('pl-PL')}</td>
+                    <td>
+                      <button type="button" onClick={() => startEditing(product)}>
+                        Edit attributes
+                      </button>
 
-                    <button type="button" onClick={() => startRenaming(product)}>
-                      Rename
-                    </button>
+                      <button type="button" onClick={() => startRenaming(product)}>
+                        Rename
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => startChangingCategory(product)}
-                    >
-                      Change category
-                    </button>
-
-                    {product.status === 'DRAFT' && (
                       <button
                         type="button"
-                        onClick={() => handleActivate(product)}
-                        disabled={activatingProductId === product.id}
+                        onClick={() => startChangingCategory(product)}
                       >
-                        {activatingProductId === product.id
-                          ? 'Activating...'
-                          : 'Activate'}
+                        Change category
                       </button>
-                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(product)}
-                      disabled={deletingProductId === product.id}
-                    >
-                      {deletingProductId === product.id
-                        ? 'Deleting...'
-                        : 'Delete'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                      {product.status === 'DRAFT' && (
+                        <button
+                          type="button"
+                          onClick={() => handleActivate(product)}
+                          disabled={activatingProductId === product.id}
+                        >
+                          {activatingProductId === product.id
+                            ? 'Activating...'
+                            : 'Activate'}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(product)}
+                        disabled={deletingProductId === product.id}
+                      >
+                        {deletingProductId === product.id
+                          ? 'Deleting...'
+                          : 'Delete'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {productPage && productPage.totalPages > 0 && (
+            <div className="pagination">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextParams = new URLSearchParams(searchParams)
+                  nextParams.set('page', String(Math.max(0, currentPage - 1)))
+                  setSearchParams(nextParams)
+                }}
+                disabled={currentPage === 0}
+              >
+                Previous
+              </button>
+
+              <span>
+                Page {productPage.page + 1} of {productPage.totalPages}
+                {' · '}
+                {productPage.totalElements} products
+              </span>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const nextParams = new URLSearchParams(searchParams)
+                  nextParams.set(
+                    'page',
+                    String(Math.min(productPage.totalPages - 1, currentPage + 1)),
+                  )
+                  setSearchParams(nextParams)
+                }}
+                disabled={currentPage >= productPage.totalPages - 1}
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   )
