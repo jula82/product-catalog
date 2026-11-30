@@ -1,0 +1,186 @@
+
+package pl.jula.productcatalog.product.api;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import pl.jula.productcatalog.product.api.mapper.ProductApiMapper;
+import pl.jula.productcatalog.product.application.ProductService;
+import pl.jula.productcatalog.product.domain.Ean;
+import pl.jula.productcatalog.product.domain.Product;
+import pl.jula.productcatalog.product.domain.ProductStatus;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@WebMvcTest(ProductController.class)
+@Import(ProductApiMapper.class)
+class ProductControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private ProductService productService;
+
+    private UUID productId;
+    private UUID categoryId;
+    private Product product;
+
+    @BeforeEach
+    void setUp() {
+        productId = UUID.randomUUID();
+        categoryId = UUID.randomUUID();
+
+        product = new Product(
+                productId,
+                new Ean("5901234123457"),
+                "Samsung Galaxy S25",
+                categoryId,
+                ProductStatus.DRAFT,
+                List.of(),
+                Instant.parse("2026-11-30T12:00:00Z")
+        );
+    }
+
+    @Test
+    void shouldCreateProduct() throws Exception {
+        when(productService.create(
+                anyString(),
+                anyString(),
+                any(UUID.class),
+                anyList()
+        )).thenReturn(product);
+
+        mockMvc.perform(post("/api/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "ean": "5901234123457",
+                                  "name": "Samsung Galaxy S25",
+                                  "categoryId": "%s",
+                                  "attributeValues": []
+                                }
+                                """.formatted(categoryId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(productId.toString()))
+                .andExpect(jsonPath("$.ean").value("5901234123457"))
+                .andExpect(jsonPath("$.name").value("Samsung Galaxy S25"))
+                .andExpect(jsonPath("$.categoryId").value(categoryId.toString()))
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.attributeValues").isArray());
+
+        verify(productService).create(
+                eq("5901234123457"),
+                eq("Samsung Galaxy S25"),
+                eq(categoryId),
+                anyList()
+        );
+    }
+
+    @Test
+    void shouldReturnProductById() throws Exception {
+        when(productService.getById(productId)).thenReturn(product);
+
+        mockMvc.perform(get("/api/products/{id}", productId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(productId.toString()))
+                .andExpect(jsonPath("$.name").value("Samsung Galaxy S25"))
+                .andExpect(jsonPath("$.status").value("DRAFT"));
+
+        verify(productService).getById(productId);
+    }
+
+    @Test
+    void shouldReturnProductByEan() throws Exception {
+        when(productService.getByEan("5901234123457")).thenReturn(product);
+
+        mockMvc.perform(get("/api/products/ean/5901234123457"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ean").value("5901234123457"))
+                .andExpect(jsonPath("$.name").value("Samsung Galaxy S25"));
+
+        verify(productService).getByEan("5901234123457");
+    }
+
+    @Test
+    void shouldReturnAllProducts() throws Exception {
+        when(productService.getAll()).thenReturn(List.of(product));
+
+        mockMvc.perform(get("/api/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].name").value("Samsung Galaxy S25"));
+
+        verify(productService).getAll();
+    }
+
+    @Test
+    void shouldRenameProduct() throws Exception {
+        Product renamedProduct = new Product(
+                productId,
+                new Ean("5901234123457"),
+                "Samsung Galaxy S25 Ultra",
+                categoryId,
+                ProductStatus.DRAFT,
+                List.of(),
+                Instant.parse("2026-11-30T12:30:00Z")
+        );
+
+        when(productService.rename(productId, "Samsung Galaxy S25 Ultra"))
+                .thenReturn(renamedProduct);
+
+        mockMvc.perform(patch("/api/products/{id}/name", productId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Samsung Galaxy S25 Ultra"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Samsung Galaxy S25 Ultra"));
+
+        verify(productService).rename(productId, "Samsung Galaxy S25 Ultra");
+    }
+
+    @Test
+    void shouldRejectProductWithBlankName() throws Exception {
+        mockMvc.perform(post("/api/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "ean": "5901234123457",
+                                  "name": "   ",
+                                  "categoryId": "%s",
+                                  "attributeValues": []
+                                }
+                                """.formatted(categoryId)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(productService);
+    }
+
+    @Test
+    void shouldDeleteProduct() throws Exception {
+        doNothing().when(productService).delete(productId);
+
+        mockMvc.perform(delete("/api/products/{id}", productId))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(productService).delete(productId);
+    }
+}
