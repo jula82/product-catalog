@@ -11,6 +11,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import pl.jula.productcatalog.product.api.mapper.ProductApiMapper;
+import pl.jula.productcatalog.product.application.ProductListItem;
+import pl.jula.productcatalog.product.application.ProductPage;
+import pl.jula.productcatalog.product.application.ProductSearchCriteria;
 import pl.jula.productcatalog.product.application.ProductService;
 import pl.jula.productcatalog.product.domain.Ean;
 import pl.jula.productcatalog.product.domain.Product;
@@ -52,6 +55,15 @@ class ProductControllerTest {
                 ProductStatus.DRAFT,
                 List.of(),
                 Instant.parse("2026-11-30T12:00:00Z")
+        );
+    }
+
+    private ProductListItem productListItem() {
+        return new ProductListItem(
+                product,
+                "Electronics / Smartphones",
+                0,
+                2
         );
     }
 
@@ -116,16 +128,71 @@ class ProductControllerTest {
     }
 
     @Test
-    void shouldReturnAllProducts() throws Exception {
-        when(productService.getAll()).thenReturn(List.of(product));
+    void shouldReturnPaginatedProducts() throws Exception {
+        ProductPage<ProductListItem> productPage = new ProductPage<>(
+                List.of(productListItem()),
+                0,
+                20,
+                1,
+                1
+        );
+
+        when(productService.search(any(ProductSearchCriteria.class)))
+                .thenReturn(productPage);
 
         mockMvc.perform(get("/api/products"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].name").value("Samsung Galaxy S25"));
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].name")
+                        .value("Samsung Galaxy S25"))
+                .andExpect(jsonPath("$.content[0].categoryPath")
+                        .value("Electronics / Smartphones"))
+                .andExpect(jsonPath("$.content[0].completedRequiredAttributes")
+                        .value(0))
+                .andExpect(jsonPath("$.content[0].totalRequiredAttributes")
+                        .value(2))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
 
-        verify(productService).getAll();
+        verify(productService).search(any(ProductSearchCriteria.class));
+    }
+
+    @Test
+    void shouldSearchProductsWithQueryAndPagination() throws Exception {
+        ProductPage<ProductListItem> productPage = new ProductPage<>(
+                List.of(productListItem()),
+                1,
+                10,
+                11,
+                2
+        );
+
+        when(productService.search(any(ProductSearchCriteria.class)))
+                .thenReturn(productPage);
+
+        mockMvc.perform(get("/api/products")
+                        .param("query", "Samsung")
+                        .param("page", "1")
+                        .param("size", "10")
+                        .param("sortBy", "name")
+                        .param("direction", "ASC"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.totalElements").value(11))
+                .andExpect(jsonPath("$.totalPages").value(2));
+
+        verify(productService).search(argThat(criteria ->
+                "Samsung".equals(criteria.query())
+                        && criteria.page() == 1
+                        && criteria.size() == 10
+                        && "name".equals(criteria.sortBy())
+                        && "ASC".equals(criteria.direction())
+        ));
     }
 
     @Test

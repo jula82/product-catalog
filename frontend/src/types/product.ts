@@ -1,3 +1,4 @@
+
 export type ProductStatus = 'DRAFT' | 'ACTIVE'
 
 export interface ProductAttributeValue {
@@ -14,7 +15,10 @@ export interface Product {
   ean: string
   name: string
   categoryId: string
+  categoryPath: string
   status: ProductStatus
+  completedRequiredAttributes: number
+  totalRequiredAttributes: number
   attributeValues: ProductAttributeValue[]
   modifiedAt: string
 }

@@ -11,8 +11,12 @@ import pl.jula.productcatalog.product.api.dto.ProductResponse;
 import pl.jula.productcatalog.product.api.dto.RenameProductRequest;
 import pl.jula.productcatalog.product.api.dto.UpdateProductAttributeValuesRequest;
 import pl.jula.productcatalog.product.api.mapper.ProductApiMapper;
+import pl.jula.productcatalog.product.application.ProductListItem;
+import pl.jula.productcatalog.product.application.ProductPage;
+import pl.jula.productcatalog.product.application.ProductSearchCriteria;
 import pl.jula.productcatalog.product.application.ProductService;
 import pl.jula.productcatalog.product.domain.Product;
+import pl.jula.productcatalog.product.domain.ProductStatus;
 
 import java.util.List;
 import java.util.UUID;
@@ -53,11 +57,49 @@ public class ProductController {
     }
 
     @GetMapping
-    public List<ProductResponse> getAll() {
-        return productService.getAll()
+    public ProductPage<ProductResponse> search(
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) UUID categoryId,
+            @RequestParam(required = false) ProductStatus status,
+            @RequestParam(required = false) UUID attributeId,
+            @RequestParam(required = false) UUID dictionaryValueId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "updatedAt") String sortBy,
+            @RequestParam(defaultValue = "DESC") String direction
+    ) {
+        ProductSearchCriteria criteria = new ProductSearchCriteria(
+                query,
+                categoryId,
+                status,
+                attributeId,
+                dictionaryValueId,
+                page,
+                size,
+                sortBy,
+                direction
+        );
+
+        ProductPage<ProductListItem> result =
+                productService.search(criteria);
+
+        List<ProductResponse> content = result.content()
                 .stream()
-                .map(mapper::toResponse)
+                .map(item -> mapper.toResponse(
+                        item.product(),
+                        item.categoryPath(),
+                        item.completedRequiredAttributes(),
+                        item.totalRequiredAttributes()
+                ))
                 .toList();
+
+        return new ProductPage<>(
+                content,
+                result.page(),
+                result.size(),
+                result.totalElements(),
+                result.totalPages()
+        );
     }
 
     @GetMapping("/ean/{ean}")

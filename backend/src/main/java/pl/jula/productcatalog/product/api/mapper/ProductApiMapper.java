@@ -2,6 +2,7 @@
 package pl.jula.productcatalog.product.api.mapper;
 
 import org.springframework.stereotype.Component;
+
 import pl.jula.productcatalog.product.api.dto.ProductAttributeValueRequest;
 import pl.jula.productcatalog.product.api.dto.ProductAttributeValueResponse;
 import pl.jula.productcatalog.product.api.dto.ProductResponse;
@@ -36,12 +37,24 @@ public class ProductApiMapper {
     }
 
     public ProductResponse toResponse(Product product) {
+        return toResponse(product, null, 0, 0);
+    }
+
+    public ProductResponse toResponse(
+            Product product,
+            String categoryPath,
+            int completedRequiredAttributes,
+            int totalRequiredAttributes
+    ) {
         return new ProductResponse(
                 product.getId(),
                 product.getEan().value(),
                 product.getName(),
                 product.getCategoryId(),
+                categoryPath,
                 product.getStatus(),
+                completedRequiredAttributes,
+                totalRequiredAttributes,
                 product.getAttributeValues().stream()
                         .map(this::toResponse)
                         .toList(),

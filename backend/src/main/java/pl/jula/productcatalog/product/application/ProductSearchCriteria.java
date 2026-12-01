@@ -1,8 +1,15 @@
-
 package pl.jula.productcatalog.product.application;
+
+import pl.jula.productcatalog.product.domain.ProductStatus;
+
+import java.util.UUID;
 
 public record ProductSearchCriteria(
         String query,
+        UUID categoryId,
+        ProductStatus status,
+        UUID attributeId,
+        UUID dictionaryValueId,
         int page,
         int size,
         String sortBy,
@@ -23,8 +30,28 @@ public record ProductSearchCriteria(
             sortBy = "updatedAt";
         }
 
+        if (!sortBy.equals("name") && !sortBy.equals("updatedAt")) {
+            throw new IllegalArgumentException(
+                    "Unsupported sort field: " + sortBy
+            );
+        }
+
         if (direction == null || direction.isBlank()) {
             direction = "DESC";
+        }
+
+        direction = direction.toUpperCase();
+
+        if (!direction.equals("ASC") && !direction.equals("DESC")) {
+            throw new IllegalArgumentException(
+                    "Sort direction must be ASC or DESC"
+            );
+        }
+
+        if ((attributeId == null) != (dictionaryValueId == null)) {
+            throw new IllegalArgumentException(
+                    "Attribute ID and dictionary value ID must be provided together"
+            );
         }
     }
 }

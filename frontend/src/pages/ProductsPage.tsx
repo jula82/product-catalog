@@ -254,6 +254,7 @@ function ProductsPage() {
       : [createEmptyAttributeValue(attributeId)]
   }
 
+  
   function updateAttributeValue(
     attributeId: string,
     position: number,
@@ -268,7 +269,15 @@ function ProductsPage() {
       )
 
       const base = existing ?? createEmptyAttributeValue(attributeId, position)
-      const updated = { ...base, [field]: value }
+
+      const updated: ProductAttributeValue = {
+        ...base,
+        textValue: null,
+        numberValue: null,
+        booleanValue: null,
+        dictionaryValueId: null,
+        [field]: value,
+      }
 
       return [
         ...current.filter(
@@ -282,6 +291,7 @@ function ProductsPage() {
       ]
     })
   }
+
 
   function addAttributeValue(attributeId: string) {
     setAttributeValues((current) => {
@@ -533,6 +543,7 @@ function ProductsPage() {
     }
   }
 
+
   function renderAttributeFields(selectedCategoryId: string) {
     const selectedAttributes = getProductAttributes(selectedCategoryId)
 
@@ -559,7 +570,6 @@ function ProductsPage() {
               {attribute.type === 'TEXT' && (
                 <input
                   type="text"
-                  required={attribute.required && !attribute.multiValue}
                   value={value.textValue ?? ''}
                   onChange={(event) =>
                     updateAttributeValue(
@@ -575,7 +585,6 @@ function ProductsPage() {
               {attribute.type === 'NUMBER' && (
                 <input
                   type="number"
-                  required={attribute.required && !attribute.multiValue}
                   value={value.numberValue ?? ''}
                   onChange={(event) =>
                     updateAttributeValue(
@@ -607,7 +616,6 @@ function ProductsPage() {
 
               {attribute.type === 'DICTIONARY' && (
                 <select
-                  required={attribute.required && !attribute.multiValue}
                   value={value.dictionaryValueId ?? ''}
                   onChange={(event) =>
                     updateAttributeValue(
@@ -619,10 +627,14 @@ function ProductsPage() {
                   }
                 >
                   <option value="">Select value</option>
+
                   {(dictionaryValues[attribute.dictionaryId ?? ''] ?? []).map(
-                    (item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.value}
+                    (dictionaryValue) => (
+                      <option
+                        key={dictionaryValue.id}
+                        value={dictionaryValue.id}
+                      >
+                        {dictionaryValue.value}
                       </option>
                     ),
                   )}
@@ -635,7 +647,6 @@ function ProductsPage() {
                   onClick={() =>
                     removeAttributeValue(attribute.id, value.position)
                   }
-                  disabled={values.length === 1}
                 >
                   Remove
                 </button>
@@ -655,6 +666,7 @@ function ProductsPage() {
       )
     })
   }
+
 
   return (
     <div>
@@ -968,11 +980,13 @@ function ProductsPage() {
         <>
           <div className="table-container">
             <table className="products-table">
+              
               <thead>
                 <tr>
                   <th>Product name</th>
                   <th>EAN</th>
                   <th>Category</th>
+                  <th>Completeness</th>
                   <th>Status</th>
                   <th>Last modified</th>
                   <th>Actions</th>
@@ -980,58 +994,73 @@ function ProductsPage() {
               </thead>
 
               <tbody>
-                {products.map((product) => (
-                  <tr key={product.id}>
-                    <td className="product-name">{product.name}</td>
-                    <td>{product.ean}</td>
-                    <td>{getCategoryName(product.categoryId)}</td>
-                    <td>
-                      <span className={`status status--${product.status.toLowerCase()}`}>
-                        {product.status}
-                      </span>
-                    </td>
-                    <td>{new Date(product.modifiedAt).toLocaleString('pl-PL')}</td>
-                    <td>
-                      <button type="button" onClick={() => startEditing(product)}>
-                        Edit attributes
-                      </button>
+                {products.map((product) => {
+                  const isComplete =
+                    product.completedRequiredAttributes === product.totalRequiredAttributes
 
-                      <button type="button" onClick={() => startRenaming(product)}>
-                        Rename
-                      </button>
+                  return (
+                    <tr key={product.id}>
+                      <td className="product-name">{product.name}</td>
+                      <td>{product.ean}</td>
+                      <td>{product.categoryPath || getCategoryName(product.categoryId)}</td>
+                      <td>
+                        <span
+                          className={
+                            isComplete
+                              ? 'completeness completeness--complete'
+                              : 'completeness completeness--incomplete'
+                          }
+                        >
+                          {product.completedRequiredAttributes}/{product.totalRequiredAttributes}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`status status--${product.status.toLowerCase()}`}>
+                          {product.status}
+                        </span>
+                      </td>
+                      <td>{new Date(product.modifiedAt).toLocaleString('pl-PL')}</td>
+                      <td>
+                        <button type="button" onClick={() => startEditing(product)}>
+                          Edit attributes
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => startChangingCategory(product)}
-                      >
-                        Change category
-                      </button>
+                        <button type="button" onClick={() => startRenaming(product)}>
+                          Rename
+                        </button>
 
-                      {product.status === 'DRAFT' && (
                         <button
                           type="button"
-                          onClick={() => handleActivate(product)}
-                          disabled={activatingProductId === product.id}
+                          onClick={() => startChangingCategory(product)}
                         >
-                          {activatingProductId === product.id
-                            ? 'Activating...'
-                            : 'Activate'}
+                          Change category
                         </button>
-                      )}
 
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(product)}
-                        disabled={deletingProductId === product.id}
-                      >
-                        {deletingProductId === product.id
-                          ? 'Deleting...'
-                          : 'Delete'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                        {product.status === 'DRAFT' && (
+                          <button
+                            type="button"
+                            onClick={() => handleActivate(product)}
+                            disabled={activatingProductId === product.id}
+                          >
+                            {activatingProductId === product.id
+                              ? 'Activating...'
+                              : 'Activate'}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(product)}
+                          disabled={deletingProductId === product.id}
+                        >
+                          {deletingProductId === product.id ? 'Deleting...' : 'Delete'}
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
+
             </table>
           </div>
 

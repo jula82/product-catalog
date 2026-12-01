@@ -12,7 +12,10 @@ public record ProductResponse(
         String ean,
         String name,
         UUID categoryId,
+        String categoryPath,
         ProductStatus status,
+        int completedRequiredAttributes,
+        int totalRequiredAttributes,
         List<ProductAttributeValueResponse> attributeValues,
         Instant modifiedAt
 ) {

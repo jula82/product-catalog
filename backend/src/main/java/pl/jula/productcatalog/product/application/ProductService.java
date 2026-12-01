@@ -21,6 +21,8 @@ import pl.jula.productcatalog.product.domain.ProductStatus;
 
 import pl.jula.productcatalog.shared.domain.ResourceNotFoundException;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -99,8 +101,90 @@ public class ProductService {
     }
 
     @Transactional(readOnly = true)
-    public ProductPage<Product> search(ProductSearchCriteria criteria) {
-        return productStore.search(criteria);
+    public ProductPage<ProductListItem> search(
+            ProductSearchCriteria criteria
+    ) {
+        ProductPage<Product> page = productStore.search(criteria);
+
+        if (page.content().isEmpty()) {
+            return new ProductPage<>(
+                    List.of(),
+                    page.page(),
+                    page.size(),
+                    page.totalElements(),
+                    page.totalPages()
+            );
+        }
+
+        Map<UUID, Category> categoriesById = new HashMap<>();
+
+        for (Category category : categoryService.getAll()) {
+            categoriesById.put(category.getId(), category);
+        }
+
+        Map<UUID, AttributeDefinition> attributesById = new HashMap<>();
+
+        for (AttributeDefinition attribute : attributeService.getAll()) {
+            attributesById.put(attribute.id(), attribute);
+        }
+
+        Map<UUID, CategoryMetadata> metadataByCategoryId = new HashMap<>();
+
+        List<ProductListItem> content = page.content().stream()
+                .map(product -> {
+                    CategoryMetadata metadata = metadataByCategoryId.computeIfAbsent(
+                            product.getCategoryId(),
+                            categoryId -> buildCategoryMetadata(
+                                    categoryId,
+                                    categoriesById,
+                                    attributesById
+                            )
+                    );
+
+                    Set<UUID> filledAttributeIds = new HashSet<>();
+
+                    for (ProductAttributeValue value : product.getAttributeValues()) {
+                        AttributeDefinition attribute =
+                                attributesById.get(value.attributeId());
+
+                        if (attribute == null) {
+                            continue;
+                        }
+
+                        boolean validValue = switch (attribute.type()) {
+                            case TEXT -> value.textValue() != null
+                                    && !value.textValue().isBlank();
+                            case NUMBER -> value.numberValue() != null;
+                            case BOOLEAN -> value.booleanValue() != null;
+                            case DICTIONARY -> value.dictionaryValueId() != null;
+                        };
+
+                        if (validValue) {
+                            filledAttributeIds.add(value.attributeId());
+                        }
+                    }
+
+                    int completed = (int) metadata.requiredAttributeIds()
+                            .stream()
+                            .filter(filledAttributeIds::contains)
+                            .count();
+
+                    return new ProductListItem(
+                            product,
+                            metadata.path(),
+                            completed,
+                            metadata.requiredAttributeIds().size()
+                    );
+                })
+                .toList();
+
+        return new ProductPage<>(
+                content,
+                page.page(),
+                page.size(),
+                page.totalElements(),
+                page.totalPages()
+        );
     }
 
     public Product rename(UUID id, String newName) {
@@ -167,6 +251,71 @@ public class ProductService {
     public void delete(UUID productId) {
         getById(productId);
         productStore.deleteById(productId);
+    }
+
+    private CategoryMetadata buildCategoryMetadata(
+            UUID categoryId,
+            Map<UUID, Category> categoriesById,
+            Map<UUID, AttributeDefinition> attributesById
+    ) {
+        List<String> pathParts = new ArrayList<>();
+        Set<UUID> effectiveAttributeIds = new HashSet<>();
+        Set<UUID> visitedCategoryIds = new HashSet<>();
+
+        Category current = categoriesById.get(categoryId);
+
+        if (current == null) {
+            throw new ResourceNotFoundException(
+                    "Category not found: " + categoryId
+            );
+        }
+
+        while (current != null) {
+            if (!visitedCategoryIds.add(current.getId())) {
+                throw new IllegalStateException(
+                        "Cycle detected in category hierarchy: "
+                                + current.getId()
+                );
+            }
+
+            pathParts.add(current.getName());
+            effectiveAttributeIds.addAll(current.getAttributeIds());
+
+            UUID parentId = current.getParentId();
+
+            current = parentId == null
+                    ? null
+                    : categoriesById.get(parentId);
+
+            if (parentId != null && current == null) {
+                throw new ResourceNotFoundException(
+                        "Parent category not found: " + parentId
+                );
+            }
+        }
+
+        Collections.reverse(pathParts);
+
+        Set<UUID> requiredAttributeIds = new HashSet<>();
+
+        for (UUID attributeId : effectiveAttributeIds) {
+            AttributeDefinition attribute = attributesById.get(attributeId);
+
+            if (attribute == null) {
+                throw new ResourceNotFoundException(
+                        "Attribute not found: " + attributeId
+                );
+            }
+
+            if (attribute.required()) {
+                requiredAttributeIds.add(attributeId);
+            }
+        }
+
+        return new CategoryMetadata(
+                String.join(" / ", pathParts),
+                Set.copyOf(requiredAttributeIds)
+        );
     }
 
     private void validateAttributeValues(
@@ -285,5 +434,11 @@ public class ProductService {
         }
 
         return Set.copyOf(requiredIds);
+    }
+
+    private record CategoryMetadata(
+            String path,
+            Set<UUID> requiredAttributeIds
+    ) {
     }
 }

@@ -244,6 +244,24 @@
   cursor: not-allowed;
 }
 
+.completeness {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.completeness--complete {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.completeness--incomplete {
+  color: #92400e;
+  background: #fef3c7;
+}
+
 @media (max-width: 700px) {
   .sidebar {
     width: 180px;

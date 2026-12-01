@@ -1,10 +1,8 @@
-
 package pl.jula.productcatalog.product.infrastructure.persistence.adapter;
 
 import jakarta.persistence.EntityManager;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,7 +17,6 @@ import pl.jula.productcatalog.product.infrastructure.persistence.repository.Prod
 import pl.jula.productcatalog.product.infrastructure.persistence.repository.ProductRepository;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -70,26 +67,6 @@ public class ProductPersistenceAdapter implements ProductStore {
     @Override
     @Transactional(readOnly = true)
     public ProductPage<Product> search(ProductSearchCriteria criteria) {
-        String sortProperty = switch (criteria.sortBy()) {
-            case "name" -> "name";
-            case "updatedAt" -> "updatedAt";
-            default -> throw new IllegalArgumentException(
-                    "Unsupported sort field: " + criteria.sortBy()
-            );
-        };
-
-        Sort.Direction direction;
-
-        try {
-            direction = Sort.Direction.valueOf(
-                    criteria.direction().toUpperCase(Locale.ROOT)
-            );
-        } catch (IllegalArgumentException exception) {
-            throw new IllegalArgumentException(
-                    "Sort direction must be ASC or DESC"
-            );
-        }
-
         String query = criteria.query() == null
                 ? null
                 : criteria.query().trim();
@@ -100,12 +77,19 @@ public class ProductPersistenceAdapter implements ProductStore {
 
         PageRequest pageRequest = PageRequest.of(
                 criteria.page(),
-                criteria.size(),
-                Sort.by(direction, sortProperty)
+                criteria.size()
         );
 
-        Page<ProductEntity> productPage =
-                productRepository.search(query, pageRequest);
+        Page<ProductEntity> productPage = productRepository.search(
+                query,
+                criteria.categoryId(),
+                criteria.status() == null ? null : criteria.status().name(),
+                criteria.attributeId(),
+                criteria.dictionaryValueId(),
+                criteria.sortBy(),
+                criteria.direction(),
+                pageRequest
+        );
 
         List<UUID> productIds = productPage.getContent()
                 .stream()
