@@ -4,14 +4,18 @@ import { useSearchParams } from 'react-router-dom'
 import { attributeService } from '../services/attributeService'
 import { categoryService } from '../services/categoryService'
 import { dictionaryValueService } from '../services/dictionaryValueService'
-import type { ProductPage } from '../services/productService'
+import type {
+  BulkUpdateProductsRequest,
+  ProductPage,
+  ProductSearchParams
+} from '../services/productService'
 import { productService } from '../services/productService'
 import type { Attribute } from '../types/attribute'
 import type { Category } from '../types/category'
 import type { DictionaryValue } from '../types/dictionaryValue'
 import type { Product, ProductAttributeValue } from '../types/product'
 
-const PAGE_SIZE = 2
+const PAGE_SIZE = 50
 
 function ProductsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -73,6 +77,21 @@ function ProductsPage() {
 
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [attributeValues, setAttributeValues] = useState<ProductAttributeValue[]>([])
+
+  // Bulk edit state
+  const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(
+    new Set(),
+  )
+  const [bulkEditMode, setBulkEditMode] = useState<
+    'SELECTED' | 'FILTERED' | null
+  >(null)
+  const [bulkAttributeId, setBulkAttributeId] = useState('')
+  const [bulkTextValue, setBulkTextValue] = useState('')
+  const [bulkNumberValue, setBulkNumberValue] = useState('')
+  const [bulkBooleanValue, setBulkBooleanValue] = useState('')
+  const [bulkDictionaryValueId, setBulkDictionaryValueId] = useState('')
+  const [bulkSaving, setBulkSaving] = useState(false)
+  const [bulkMessage, setBulkMessage] = useState<string | null>(null)
 
   function updateUrl(
     updates: Record<string, string | null>,
@@ -595,6 +614,12 @@ function ProductsPage() {
 
       await productService.delete(product.id)
 
+      setSelectedProductIds((current) => {
+        const next = new Set(current)
+        next.delete(product.id)
+        return next
+      })
+
       await loadData()
     } catch (err) {
       setError(
@@ -632,6 +657,182 @@ function ProductsPage() {
       setError(err instanceof Error ? err.message : 'Failed to create product.')
     } finally {
       setSaving(false)
+    }
+  }
+
+  // Bulk edit
+
+  function toggleProductSelection(productId: string) {
+    setSelectedProductIds((current) => {
+      const next = new Set(current)
+
+      if (next.has(productId)) {
+        next.delete(productId)
+      } else {
+        next.add(productId)
+      }
+
+      return next
+    })
+  }
+
+  function toggleCurrentPageSelection(checked: boolean) {
+    setSelectedProductIds((current) => {
+      const next = new Set(current)
+
+      products.forEach((product) => {
+        if (checked) {
+          next.add(product.id)
+        } else {
+          next.delete(product.id)
+        }
+      })
+
+      return next
+    })
+  }
+
+  function getCurrentBulkFilters(): ProductSearchParams {
+    return {
+      query: query || undefined,
+      categoryId: selectedCategoryId || undefined,
+      status: selectedStatus || undefined,
+      attributeId: selectedAttributeId || undefined,
+      dictionaryValueId: selectedDictionaryValueId || undefined,
+    }
+  }
+
+  function getBulkAttributeValue(): ProductAttributeValue | null {
+    const attribute = attributes.find(
+      (item) => item.id === bulkAttributeId,
+    )
+
+    if (!attribute) return null
+
+    const value: ProductAttributeValue = {
+      attributeId: attribute.id,
+      position: 0,
+      textValue: null,
+      numberValue: null,
+      booleanValue: null,
+      dictionaryValueId: null,
+    }
+
+    switch (attribute.type) {
+      case 'TEXT':
+        if (!bulkTextValue.trim()) return null
+        value.textValue = bulkTextValue.trim()
+        break
+
+      case 'NUMBER':
+        if (bulkNumberValue.trim() === '') return null
+
+        if (!Number.isFinite(Number(bulkNumberValue))) {
+          throw new Error('Enter a valid number.')
+        }
+
+        value.numberValue = Number(bulkNumberValue)
+        break
+
+      case 'BOOLEAN':
+        if (bulkBooleanValue === '') return null
+        value.booleanValue = bulkBooleanValue === 'true'
+        break
+
+      case 'DICTIONARY':
+        if (!bulkDictionaryValueId) return null
+        value.dictionaryValueId = bulkDictionaryValueId
+        break
+    }
+
+    return value
+  }
+
+  function openBulkEdit(mode: 'SELECTED' | 'FILTERED') {
+    setBulkEditMode(mode)
+    setBulkAttributeId('')
+    setBulkTextValue('')
+    setBulkNumberValue('')
+    setBulkBooleanValue('')
+    setBulkDictionaryValueId('')
+    setBulkMessage(null)
+    setError(null)
+  }
+
+  function closeBulkEdit() {
+    setBulkEditMode(null)
+    setBulkAttributeId('')
+    setBulkTextValue('')
+    setBulkNumberValue('')
+    setBulkBooleanValue('')
+    setBulkDictionaryValueId('')
+  }
+
+  async function handleBulkUpdate(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (!bulkEditMode || !bulkAttributeId) {
+      setError('Select an attribute.')
+      return
+    }
+
+    try {
+      const value = getBulkAttributeValue()
+
+      if (!value) {
+        setError('Enter or select a value for the attribute.')
+        return
+      }
+
+      if (
+        bulkEditMode === 'SELECTED' &&
+        selectedProductIds.size === 0
+      ) {
+        setError('Select at least one product.')
+        return
+      }
+
+      if (
+        bulkEditMode === 'FILTERED' &&
+        selectedAttributeId === bulkAttributeId
+      ) {
+        setError(
+          'You cannot filter by the same attribute that you are updating.',
+        )
+        return
+      }
+
+      const request: BulkUpdateProductsRequest = {
+        selectionMode: bulkEditMode,
+        attributeId: bulkAttributeId,
+        values: [value],
+        ...(bulkEditMode === 'SELECTED'
+          ? { productIds: Array.from(selectedProductIds) }
+          : { filters: getCurrentBulkFilters() }),
+      }
+
+      setBulkSaving(true)
+      setError(null)
+      setBulkMessage(null)
+
+      const result = await productService.bulkUpdate(request)
+
+      setSelectedProductIds(new Set())
+      closeBulkEdit()
+
+      await loadData()
+
+      setBulkMessage(
+        `Bulk update completed. Updated products: ${result.updatedCount}.`,
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to update products.',
+      )
+    } finally {
+      setBulkSaving(false)
     }
   }
 
@@ -824,6 +1025,7 @@ function ProductsPage() {
       </div>
 
       {error && <p className="error-message">{error}</p>}
+      {bulkMessage && <p className="success-message">{bulkMessage}</p>}
 
       <section className="product-filters">
         <label>
@@ -955,11 +1157,185 @@ function ProductsPage() {
 
         <button
           type="button"
-          onClick={() => setSearchParams(new URLSearchParams(), { replace: true })}
+          onClick={() => {
+            setSearchParams(new URLSearchParams(), { replace: true })
+            setSelectedProductIds(new Set())
+          }}
         >
           Clear filters
         </button>
       </section>
+
+      {(selectedProductIds.size > 0 ||
+        (productPage !== null && productPage.totalElements > 0)) && (
+        <section className="bulk-edit-toolbar">
+          <div>
+            <strong>Bulk edit</strong>
+            <p>Selected products: {selectedProductIds.size}</p>
+          </div>
+
+          <button
+            type="button"
+            disabled={selectedProductIds.size === 0}
+            onClick={() => openBulkEdit('SELECTED')}
+          >
+            Edit selected
+          </button>
+
+          <button
+            type="button"
+            disabled={!productPage || productPage.totalElements === 0}
+            onClick={() => openBulkEdit('FILTERED')}
+          >
+            Edit all filtered results ({productPage?.totalElements ?? 0})
+          </button>
+        </section>
+      )}
+
+      {bulkEditMode && (
+        <form className="product-form" onSubmit={handleBulkUpdate}>
+          <h2>
+            {bulkEditMode === 'SELECTED'
+              ? `Edit ${selectedProductIds.size} selected products`
+              : `Edit all ${productPage?.totalElements ?? 0} filtered products`}
+          </h2>
+
+          <label>
+            Attribute
+            <select
+              value={bulkAttributeId}
+              onChange={(event) => {
+                setBulkAttributeId(event.target.value)
+                setBulkTextValue('')
+                setBulkNumberValue('')
+                setBulkBooleanValue('')
+                setBulkDictionaryValueId('')
+              }}
+              required
+            >
+              <option value="">Select attribute</option>
+              {attributes.map((attribute) => (
+                <option key={attribute.id} value={attribute.id}>
+                  {attribute.name} ({attribute.type})
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {(() => {
+            const attribute = attributes.find(
+              (item) => item.id === bulkAttributeId,
+            )
+
+            if (!attribute) return null
+
+            if (attribute.type === 'TEXT') {
+              return (
+                <label>
+                  New value
+                  <input
+                    type="text"
+                    value={bulkTextValue}
+                    onChange={(event) => setBulkTextValue(event.target.value)}
+                    required
+                  />
+                </label>
+              )
+            }
+
+            if (attribute.type === 'NUMBER') {
+              return (
+                <label>
+                  New value
+                  <input
+                    type="number"
+                    step="any"
+                    value={bulkNumberValue}
+                    onChange={(event) => setBulkNumberValue(event.target.value)}
+                    required
+                  />
+                </label>
+              )
+            }
+
+            if (attribute.type === 'BOOLEAN') {
+              return (
+                <label>
+                  New value
+                  <select
+                    value={bulkBooleanValue}
+                    onChange={(event) => setBulkBooleanValue(event.target.value)}
+                    required
+                  >
+                    <option value="">Select value</option>
+                    <option value="true">True</option>
+                    <option value="false">False</option>
+                  </select>
+                </label>
+              )
+            }
+
+            if (attribute.type === 'DICTIONARY') {
+              return (
+                <label>
+                  New dictionary value
+                  <select
+                    value={bulkDictionaryValueId}
+                    onChange={(event) =>
+                      setBulkDictionaryValueId(event.target.value)
+                    }
+                    required
+                  >
+                    <option value="">Select value</option>
+                    {(dictionaryValues[attribute.dictionaryId ?? ''] ?? []).map(
+                      (dictionaryValue) => (
+                        <option
+                          key={dictionaryValue.id}
+                          value={dictionaryValue.id}
+                        >
+                          {dictionaryValue.value}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+              )
+            }
+
+            return null
+          })()}
+
+          {bulkEditMode === 'FILTERED' &&
+            bulkAttributeId !== '' &&
+            bulkAttributeId === selectedAttributeId && (
+              <p className="error-message">
+                You cannot filter by the same attribute that you are updating.
+              </p>
+            )}
+
+          <button
+            type="submit"
+            className="button button--primary"
+            disabled={
+              bulkSaving ||
+              !bulkAttributeId ||
+              (bulkEditMode === 'SELECTED' && selectedProductIds.size === 0) ||
+              (bulkEditMode === 'FILTERED' &&
+                bulkAttributeId === selectedAttributeId)
+            }
+          >
+            {bulkSaving ? 'Updating...' : 'Apply to products'}
+          </button>
+
+          <button
+            type="button"
+            onClick={closeBulkEdit}
+            disabled={bulkSaving}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
 
       {showForm && (
         <form className="product-form" onSubmit={handleSubmit}>
@@ -1120,6 +1496,21 @@ function ProductsPage() {
             <table className="products-table">
               <thead>
                 <tr>
+                  <th>
+                    <input
+                      type="checkbox"
+                      aria-label="Select all products on this page"
+                      checked={
+                        products.length > 0 &&
+                        products.every((product) =>
+                          selectedProductIds.has(product.id),
+                        )
+                      }
+                      onChange={(event) =>
+                        toggleCurrentPageSelection(event.target.checked)
+                      }
+                    />
+                  </th>
                   <th>Product name</th>
                   <th>EAN</th>
                   <th>Category</th>
@@ -1137,6 +1528,14 @@ function ProductsPage() {
 
                   return (
                     <tr key={product.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${product.name}`}
+                          checked={selectedProductIds.has(product.id)}
+                          onChange={() => toggleProductSelection(product.id)}
+                        />
+                      </td>
                       <td className="product-name">{product.name}</td>
                       <td>{product.ean}</td>
                       <td>{product.categoryPath || getCategoryName(product.categoryId)}</td>

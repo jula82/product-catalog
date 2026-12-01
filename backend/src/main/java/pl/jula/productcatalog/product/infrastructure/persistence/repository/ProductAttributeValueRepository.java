@@ -4,6 +4,9 @@ package pl.jula.productcatalog.product.infrastructure.persistence.repository;
 import pl.jula.productcatalog.product.infrastructure.persistence.entity.ProductAttributeValueEntity;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
@@ -19,4 +22,15 @@ public interface ProductAttributeValueRepository
     );
 
     void deleteAllByProductId(UUID productId);
+
+    @Modifying
+    @Query("""
+            DELETE FROM ProductAttributeValueEntity value
+            WHERE value.productId IN :productIds
+              AND value.attributeId = :attributeId
+            """)
+    int deleteAllByProductIdsAndAttributeId(
+            @Param("productIds") Collection<UUID> productIds,
+            @Param("attributeId") UUID attributeId
+    );
 }

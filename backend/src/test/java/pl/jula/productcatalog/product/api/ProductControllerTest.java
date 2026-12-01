@@ -10,7 +10,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import pl.jula.productcatalog.product.domain.ProductAttributeValue;
 import pl.jula.productcatalog.product.api.mapper.ProductApiMapper;
+import pl.jula.productcatalog.product.application.BulkProductUpdateService;
 import pl.jula.productcatalog.product.application.ProductListItem;
 import pl.jula.productcatalog.product.application.ProductPage;
 import pl.jula.productcatalog.product.application.ProductSearchCriteria;
@@ -37,6 +39,9 @@ class ProductControllerTest {
 
     @MockitoBean
     private ProductService productService;
+
+    @MockitoBean
+    private BulkProductUpdateService bulkProductUpdateService;
 
     private UUID productId;
     private UUID categoryId;
@@ -250,4 +255,125 @@ class ProductControllerTest {
 
         verify(productService).delete(productId);
     }
+
+    @Test
+        void shouldBulkUpdateSelectedProducts() throws Exception {
+        UUID attributeId = UUID.randomUUID();
+        UUID firstProductId = UUID.randomUUID();
+        UUID secondProductId = UUID.randomUUID();
+
+        when(bulkProductUpdateService.updateSelected(
+                anyList(),
+                eq(attributeId),
+                anyList()
+        )).thenReturn(2);
+
+        mockMvc.perform(post("/api/products/bulk-update")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                "selectionMode": "SELECTED",
+                                "productIds": [
+                                        "%s",
+                                        "%s"
+                                ],
+                                "attributeId": "%s",
+                                "values": [
+                                        {
+                                        "attributeId": "%s",
+                                        "position": 0,
+                                        "textValue": "Samsung",
+                                        "numberValue": null,
+                                        "booleanValue": null,
+                                        "dictionaryValueId": null
+                                        }
+                                ]
+                                }
+                                """.formatted(
+                                firstProductId,
+                                secondProductId,
+                                attributeId,
+                                attributeId
+                        )))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.updatedCount").value(2));
+
+        verify(bulkProductUpdateService).updateSelected(
+                argThat(ids ->
+                        ids.size() == 2
+                                && ids.contains(firstProductId)
+                                && ids.contains(secondProductId)
+                ),
+                eq(attributeId),
+                argThat(values ->
+                        values.size() == 1
+                                && values.get(0).attributeId().equals(attributeId)
+                                && "Samsung".equals(values.get(0).textValue())
+                )
+        );
+
+        verify(bulkProductUpdateService, never())
+                .updateFiltered(any(), any(), anyList());
+        }
+
+        @Test
+        void shouldBulkUpdateFilteredProducts() throws Exception {
+        UUID attributeId = UUID.randomUUID();
+        UUID categoryId = UUID.randomUUID();
+
+        when(bulkProductUpdateService.updateFiltered(
+                any(ProductSearchCriteria.class),
+                eq(attributeId),
+                anyList()
+        )).thenReturn(5);
+
+        mockMvc.perform(post("/api/products/bulk-update")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                "selectionMode": "FILTERED",
+                                "filters": {
+                                        "query": "Samsung",
+                                        "categoryId": "%s",
+                                        "status": "DRAFT",
+                                        "attributeId": null,
+                                        "dictionaryValueId": null
+                                },
+                                "attributeId": "%s",
+                                "values": [
+                                        {
+                                        "attributeId": "%s",
+                                        "position": 0,
+                                        "textValue": "Samsung",
+                                        "numberValue": null,
+                                        "booleanValue": null,
+                                        "dictionaryValueId": null
+                                        }
+                                ]
+                                }
+                                """.formatted(
+                                categoryId,
+                                attributeId,
+                                attributeId
+                        )))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.updatedCount").value(5));
+
+        verify(bulkProductUpdateService).updateFiltered(
+                argThat(criteria ->
+                        "Samsung".equals(criteria.query())
+                                && categoryId.equals(criteria.categoryId())
+                                && criteria.status() == ProductStatus.DRAFT
+                ),
+                eq(attributeId),
+                argThat(values ->
+                        values.size() == 1
+                                && values.get(0).attributeId().equals(attributeId)
+                                && "Samsung".equals(values.get(0).textValue())
+                )
+        );
+
+        verify(bulkProductUpdateService, never())
+                .updateSelected(anyList(), any(), anyList());
+        }
 }

@@ -40,6 +40,14 @@ public class CategoryPersistenceAdapter implements CategoryStore {
     }
 
     @Override
+    public List<Category> findAll() {
+        return repository.findAllWithAttributes()
+                .stream()
+                .map(mapper::toDomain)
+                .toList();
+    }
+
+    @Override
     public Category save(Category category) {
         Optional<CategoryEntity> existingEntity =
                 repository.findById(category.getId());
@@ -59,14 +67,5 @@ public class CategoryPersistenceAdapter implements CategoryStore {
         entityManager.persist(entity);
 
         return mapper.toDomain(entity);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<Category> findAll() {
-        return repository.findAll()
-                .stream()
-                .map(mapper::toDomain)
-                .toList();
     }
 }

@@ -2,6 +2,7 @@
 package pl.jula.productcatalog.product.application;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import pl.jula.productcatalog.attribute.application.AttributeService;
@@ -33,6 +34,8 @@ import java.util.UUID;
 @Service
 @Transactional
 public class ProductService {
+
+    private static final int BULK_BATCH_SIZE = 500;
 
     private final ProductStore productStore;
     private final CategoryService categoryService;
@@ -253,6 +256,242 @@ public class ProductService {
         productStore.deleteById(productId);
     }
 
+    /**
+     * Updates a batch of explicitly selected products.
+     * Each invocation runs in its own transaction.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int bulkUpdateSelectedBatch(
+            List<UUID> productIds,
+            UUID attributeId,
+            List<ProductAttributeValue> values
+    ) {
+        validateBulkRequest(attributeId, values);
+
+        if (productIds == null || productIds.isEmpty()) {
+            return 0;
+        }
+
+        List<Product> products = productStore.findAllByIds(
+                productIds.stream().distinct().toList()
+        );
+
+        if (products.size() != productIds.stream().distinct().count()) {
+            throw new ResourceNotFoundException(
+                    "One or more selected products were not found"
+            );
+        }
+
+        updateBulkProducts(products, attributeId, values);
+
+        return products.size();
+    }
+
+    /**
+     * Finds and updates the next batch matching the supplied filters.
+     * The selection and update happen in the same transaction.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public BulkBatchResult bulkUpdateFilteredBatch(
+            ProductSearchCriteria criteria,
+            UUID lastId,
+            UUID attributeId,
+            List<ProductAttributeValue> values
+    ) {
+        validateBulkRequest(attributeId, values);
+
+        if (criteria == null) {
+            throw new IllegalArgumentException(
+                    "Bulk update filters cannot be null"
+            );
+        }
+
+        if (attributeId.equals(criteria.attributeId())) {
+            throw new IllegalArgumentException(
+                    "Cannot filter by the same attribute that is being updated"
+            );
+        }
+
+        List<Product> products = productStore.findNextBulkBatch(
+                criteria,
+                lastId,
+                BULK_BATCH_SIZE
+        );
+
+        if (products.isEmpty()) {
+            return new BulkBatchResult(0, lastId);
+        }
+
+        updateBulkProducts(products, attributeId, values);
+
+        UUID nextLastId = products.get(products.size() - 1).getId();
+
+        return new BulkBatchResult(
+                products.size(),
+                nextLastId
+        );
+    }
+
+private void updateBulkProducts(
+        List<Product> products,
+        UUID attributeId,
+        List<ProductAttributeValue> values
+) {
+    Map<UUID, Category> categoriesById = new HashMap<>();
+    Map<UUID, Set<UUID>> effectiveAttributesByCategory = new HashMap<>();
+    Map<UUID, Set<UUID>> requiredAttributesByCategory = new HashMap<>();
+    Map<UUID, AttributeDefinition> attributesById = new HashMap<>();
+    Map<UUID, DictionaryValue> dictionaryValuesById = new HashMap<>();
+
+    for (Product product : products) {
+        Category category = categoriesById.computeIfAbsent(
+                product.getCategoryId(),
+                categoryService::getById
+        );
+
+        Set<UUID> effectiveAttributeIds =
+                effectiveAttributesByCategory.computeIfAbsent(
+                        category.getId(),
+                        categoryService::getEffectiveAttributeIds
+                );
+
+        validateBulkAttributeValues(
+                category,
+                attributeId,
+                values,
+                effectiveAttributeIds,
+                attributesById,
+                dictionaryValuesById
+        );
+
+        Set<UUID> requiredAttributeIds =
+                requiredAttributesByCategory.computeIfAbsent(
+                        category.getId(),
+                        ignored -> getRequiredAttributeIds(
+                                effectiveAttributeIds,
+                                attributesById
+                        )
+                );
+
+        List<ProductAttributeValue> mergedValues = new ArrayList<>();
+
+        for (ProductAttributeValue existingValue : product.getAttributeValues()) {
+            if (!existingValue.attributeId().equals(attributeId)) {
+                mergedValues.add(existingValue);
+            }
+        }
+
+        mergedValues.addAll(values);
+
+        product.updateAttributeValues(
+                mergedValues,
+                requiredAttributeIds
+        );
+    }
+
+    productStore.replaceAttributeValues(
+            products.stream()
+                    .map(Product::getId)
+                    .toList(),
+            attributeId,
+            values
+    );
+}
+
+
+    private void validateBulkRequest(
+            UUID attributeId,
+            List<ProductAttributeValue> values
+    ) {
+        if (attributeId == null) {
+            throw new IllegalArgumentException(
+                    "Attribute ID cannot be null"
+            );
+        }
+
+        if (values == null || values.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Bulk attribute values cannot be empty"
+            );
+        }
+
+        for (ProductAttributeValue value : values) {
+            if (value == null || !attributeId.equals(value.attributeId())) {
+                throw new IllegalArgumentException(
+                        "All values must belong to the selected attribute"
+                );
+            }
+        }
+    }
+
+    
+private void validateBulkAttributeValues(
+        Category category,
+        UUID attributeId,
+        List<ProductAttributeValue> values,
+        Set<UUID> effectiveAttributeIds,
+        Map<UUID, AttributeDefinition> attributesById,
+        Map<UUID, DictionaryValue> dictionaryValuesById
+) {
+    if (!effectiveAttributeIds.contains(attributeId)) {
+        throw new IllegalArgumentException(
+                "Attribute is not assigned to category: " + attributeId
+        );
+    }
+
+    Map<UUID, Set<Integer>> positionsByAttribute = new HashMap<>();
+
+    for (ProductAttributeValue value : values) {
+        if (value == null) {
+            throw new IllegalArgumentException(
+                    "Attribute value cannot be null"
+            );
+        }
+
+        UUID valueAttributeId = value.attributeId();
+
+        if (!effectiveAttributeIds.contains(valueAttributeId)) {
+            throw new IllegalArgumentException(
+                    "Attribute is not assigned to category: "
+                            + valueAttributeId
+            );
+        }
+
+        AttributeDefinition attribute = attributesById.computeIfAbsent(
+                valueAttributeId,
+                attributeService::getById
+        );
+
+        validateValueType(attribute, value);
+
+        validateBulkDictionaryValue(
+                attribute,
+                value,
+                dictionaryValuesById
+        );
+
+        Set<Integer> positions = positionsByAttribute.computeIfAbsent(
+                valueAttributeId,
+                ignored -> new HashSet<>()
+        );
+
+        if (!positions.add(value.position())) {
+            throw new IllegalArgumentException(
+                    "Duplicate attribute value position for attribute: "
+                            + valueAttributeId
+            );
+        }
+
+        if (!attribute.multiValue() && positions.size() > 1) {
+            throw new IllegalArgumentException(
+                    "Attribute does not support multiple values: "
+                            + attribute.code()
+            );
+        }
+    }
+}
+
+
     private CategoryMetadata buildCategoryMetadata(
             UUID categoryId,
             Map<UUID, Category> categoriesById,
@@ -317,6 +556,60 @@ public class ProductService {
                 Set.copyOf(requiredAttributeIds)
         );
     }
+
+
+        private void validateBulkDictionaryValue(
+                AttributeDefinition attribute,
+                ProductAttributeValue value,
+                Map<UUID, DictionaryValue> dictionaryValuesById
+        ) {
+        if (attribute.type() != AttributeType.DICTIONARY) {
+                return;
+        }
+
+        UUID dictionaryValueId = value.dictionaryValueId();
+
+        DictionaryValue dictionaryValue = dictionaryValuesById.get(
+                dictionaryValueId
+        );
+
+        if (dictionaryValue == null) {
+                dictionaryValue = dictionaryValueStore.findById(dictionaryValueId)
+                        .orElseThrow(() -> new ResourceNotFoundException(
+                                "Dictionary value not found: " + dictionaryValueId
+                        ));
+
+                dictionaryValuesById.put(dictionaryValueId, dictionaryValue);
+        }
+
+        if (!dictionaryValue.dictionaryId().equals(attribute.dictionaryId())) {
+                throw new IllegalArgumentException(
+                        "Dictionary value does not belong to attribute dictionary: "
+                                + attribute.code()
+                );
+        }
+        }
+
+        private Set<UUID> getRequiredAttributeIds(
+                Set<UUID> effectiveAttributeIds,
+                Map<UUID, AttributeDefinition> attributesById
+        ) {
+        Set<UUID> requiredIds = new HashSet<>();
+
+        for (UUID attributeId : effectiveAttributeIds) {
+                AttributeDefinition attribute = attributesById.computeIfAbsent(
+                        attributeId,
+                        attributeService::getById
+                );
+
+                if (attribute.required()) {
+                requiredIds.add(attributeId);
+                }
+        }
+
+        return Set.copyOf(requiredIds);
+        }
+
 
     private void validateAttributeValues(
             Category category,
@@ -434,6 +727,12 @@ public class ProductService {
         }
 
         return Set.copyOf(requiredIds);
+    }
+
+    public record BulkBatchResult(
+            int updatedCount,
+            UUID lastId
+    ) {
     }
 
     private record CategoryMetadata(

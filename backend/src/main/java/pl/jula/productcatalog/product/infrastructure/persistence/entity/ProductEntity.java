@@ -56,6 +56,10 @@ public class ProductEntity {
         updatedAt = Instant.now();
     }
 
+    public void markModified() {
+        this.updatedAt = Instant.now();
+    }
+
     public UUID getId() {
         return id;
     }

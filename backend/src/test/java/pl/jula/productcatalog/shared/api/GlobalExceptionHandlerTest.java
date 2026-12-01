@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import pl.jula.productcatalog.product.application.PartialBulkUpdateException;
 
 import pl.jula.productcatalog.shared.domain.ResourceNotFoundException;
 
@@ -101,4 +102,26 @@ class GlobalExceptionHandlerTest {
                 response.getBody().get("message")
         );
     }
+
+    @Test
+        void shouldReturn409WhenBulkUpdateIsPartiallyCompleted() {
+        PartialBulkUpdateException exception =
+                new PartialBulkUpdateException(
+                        500,
+                        new RuntimeException("Database failure")
+                );
+
+        var response = handler.handlePartialBulkUpdate(exception);
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        assertEquals(
+                "Bulk update partially completed.",
+                response.getBody().get("message")
+        );
+        assertEquals(500, response.getBody().get("updatedCount"));
+        assertEquals(
+                "PARTIALLY_COMPLETED",
+                response.getBody().get("status")
+        );
+        }
 }

@@ -5,16 +5,21 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import pl.jula.productcatalog.product.api.dto.BulkUpdateProductsRequest;
+import pl.jula.productcatalog.product.api.dto.BulkUpdateProductsResponse;
 import pl.jula.productcatalog.product.api.dto.ChangeProductCategoryRequest;
 import pl.jula.productcatalog.product.api.dto.CreateProductRequest;
 import pl.jula.productcatalog.product.api.dto.ProductResponse;
 import pl.jula.productcatalog.product.api.dto.RenameProductRequest;
 import pl.jula.productcatalog.product.api.dto.UpdateProductAttributeValuesRequest;
 import pl.jula.productcatalog.product.api.mapper.ProductApiMapper;
+
+import pl.jula.productcatalog.product.application.BulkProductUpdateService;
 import pl.jula.productcatalog.product.application.ProductListItem;
 import pl.jula.productcatalog.product.application.ProductPage;
 import pl.jula.productcatalog.product.application.ProductSearchCriteria;
 import pl.jula.productcatalog.product.application.ProductService;
+
 import pl.jula.productcatalog.product.domain.Product;
 import pl.jula.productcatalog.product.domain.ProductStatus;
 
@@ -26,13 +31,16 @@ import java.util.UUID;
 public class ProductController {
 
     private final ProductService productService;
+    private final BulkProductUpdateService bulkProductUpdateService;
     private final ProductApiMapper mapper;
 
     public ProductController(
             ProductService productService,
+            BulkProductUpdateService bulkProductUpdateService,
             ProductApiMapper mapper
     ) {
         this.productService = productService;
+        this.bulkProductUpdateService = bulkProductUpdateService;
         this.mapper = mapper;
     }
 
@@ -147,6 +155,46 @@ public class ProductController {
     @PostMapping("/{id}/activate")
     public ProductResponse activate(@PathVariable UUID id) {
         return mapper.toResponse(productService.activate(id));
+    }
+
+    @PostMapping("/bulk-update")
+    public BulkUpdateProductsResponse bulkUpdate(
+            @Valid @RequestBody BulkUpdateProductsRequest request
+    ) {
+        List<pl.jula.productcatalog.product.domain.ProductAttributeValue> values =
+                mapper.toDomainValues(request.values());
+
+        int updatedCount;
+
+        if (request.selectionMode()
+                == BulkUpdateProductsRequest.SelectionMode.SELECTED) {
+
+            updatedCount = bulkProductUpdateService.updateSelected(
+                    request.productIds(),
+                    request.attributeId(),
+                    values
+            );
+
+        } else {
+            var filters = request.filters();
+
+            ProductSearchCriteria criteria = new ProductSearchCriteria(
+                    filters.query(),
+                    filters.categoryId(),
+                    filters.status(),
+                    filters.attributeId(),
+                    filters.dictionaryValueId(),
+                    0, 100, "updatedAt", "DESC"
+            );
+
+            updatedCount = bulkProductUpdateService.updateFiltered(
+                    criteria,
+                    request.attributeId(),
+                    values
+            );
+        }
+
+        return new BulkUpdateProductsResponse(updatedCount);
     }
 
     @DeleteMapping("/{id}")
