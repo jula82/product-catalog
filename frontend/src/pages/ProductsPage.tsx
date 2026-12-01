@@ -1,13 +1,14 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { apiRequest } from '../lib/api'
 import { attributeService } from '../services/attributeService'
 import { categoryService } from '../services/categoryService'
+import { dictionaryValueService } from '../services/dictionaryValueService'
 import type { ProductPage } from '../services/productService'
 import { productService } from '../services/productService'
 import type { Attribute } from '../types/attribute'
 import type { Category } from '../types/category'
+import type { DictionaryValue } from '../types/dictionaryValue'
 import type { Product, ProductAttributeValue } from '../types/product'
 
 const PAGE_SIZE = 2
@@ -39,7 +40,17 @@ function ProductsPage() {
   const [categories, setCategories] = useState<Category[]>([])
   const [attributes, setAttributes] = useState<Attribute[]>([])
   const [dictionaryValues, setDictionaryValues] = useState<
-    Record<string, { id: string; value: string }[]>
+    Record<string, DictionaryValue[]>
+  >({})
+
+  const [newDictionaryValues, setNewDictionaryValues] = useState<
+    Record<string, string>
+  >({})
+  const [addingDictionaryId, setAddingDictionaryId] = useState<string | null>(
+    null,
+  )
+  const [dictionaryValueErrors, setDictionaryValueErrors] = useState<
+    Record<string, string>
   >({})
 
   const [loading, setLoading] = useState(true)
@@ -137,16 +148,22 @@ function ProductsPage() {
 
   useEffect(() => {
     async function loadDictionaryValues() {
-      const dictionaryAttributes = attributes.filter(
-        (attribute) => attribute.type === 'DICTIONARY' && attribute.dictionaryId,
-      )
+      const dictionaryIds = [
+        ...new Set(
+          attributes
+            .filter(
+              (attribute) =>
+                attribute.type === 'DICTIONARY' && attribute.dictionaryId,
+            )
+            .map((attribute) => attribute.dictionaryId!),
+        ),
+      ]
 
       const entries = await Promise.all(
-        dictionaryAttributes.map(async (attribute) => {
-          const dictionaryId = attribute.dictionaryId!
-          const response = await apiRequest<{ id: string; value: string }[]>(
-            `/dictionaries/${dictionaryId}/values`,
-          )
+        dictionaryIds.map(async (dictionaryId) => {
+          const response =
+            await dictionaryValueService.getAll(dictionaryId)
+
           return [dictionaryId, response] as const
         }),
       )
@@ -254,7 +271,6 @@ function ProductsPage() {
       : [createEmptyAttributeValue(attributeId)]
   }
 
-  
   function updateAttributeValue(
     attributeId: string,
     position: number,
@@ -292,6 +308,82 @@ function ProductsPage() {
     })
   }
 
+  async function addDictionaryValue(
+    attributeId: string,
+    dictionaryId: string,
+    position: number,
+  ) {
+    const rawValue = newDictionaryValues[dictionaryId] ?? ''
+    const value = rawValue.trim()
+
+    if (!value) {
+      setDictionaryValueErrors((current) => ({
+        ...current,
+        [dictionaryId]: 'Enter a value.',
+      }))
+      return
+    }
+
+    const normalizedValue = value.normalize('NFKC').toLowerCase()
+
+    const alreadyExists = (dictionaryValues[dictionaryId] ?? []).some(
+      (item) =>
+        item.value.trim().normalize('NFKC').toLowerCase() ===
+        normalizedValue,
+    )
+
+    if (alreadyExists) {
+      setDictionaryValueErrors((current) => ({
+        ...current,
+        [dictionaryId]: 'This value already exists in the dictionary.',
+      }))
+      return
+    }
+
+    try {
+      setAddingDictionaryId(dictionaryId)
+
+      setDictionaryValueErrors((current) => ({
+        ...current,
+        [dictionaryId]: '',
+      }))
+
+      const createdValue = await dictionaryValueService.create(
+        dictionaryId,
+        value,
+      )
+
+      setDictionaryValues((current) => ({
+        ...current,
+        [dictionaryId]: [
+          ...(current[dictionaryId] ?? []),
+          createdValue,
+        ],
+      }))
+
+      updateAttributeValue(
+        attributeId,
+        position,
+        'dictionaryValueId',
+        createdValue.id,
+      )
+
+      setNewDictionaryValues((current) => ({
+        ...current,
+        [dictionaryId]: '',
+      }))
+    } catch (err) {
+      setDictionaryValueErrors((current) => ({
+        ...current,
+        [dictionaryId]:
+          err instanceof Error
+            ? err.message
+            : 'Failed to add dictionary value.',
+      }))
+    } finally {
+      setAddingDictionaryId(null)
+    }
+  }
 
   function addAttributeValue(attributeId: string) {
     setAttributeValues((current) => {
@@ -543,7 +635,6 @@ function ProductsPage() {
     }
   }
 
-
   function renderAttributeFields(selectedCategoryId: string) {
     const selectedAttributes = getProductAttributes(selectedCategoryId)
 
@@ -654,6 +745,54 @@ function ProductsPage() {
             </div>
           ))}
 
+          {attribute.type === 'DICTIONARY' && attribute.dictionaryId && (
+            <div className="dictionary-value-creator">
+              <input
+                type="text"
+                value={newDictionaryValues[attribute.dictionaryId] ?? ''}
+                onChange={(event) => {
+                  const dictionaryId = attribute.dictionaryId!
+
+                  setNewDictionaryValues((current) => ({
+                    ...current,
+                    [dictionaryId]: event.target.value,
+                  }))
+
+                  setDictionaryValueErrors((current) => ({
+                    ...current,
+                    [dictionaryId]: '',
+                  }))
+                }}
+                placeholder="Add a new dictionary value"
+              />
+
+              <button
+                type="button"
+                disabled={
+                  addingDictionaryId === attribute.dictionaryId ||
+                  !(newDictionaryValues[attribute.dictionaryId] ?? '').trim()
+                }
+                onClick={() =>
+                  void addDictionaryValue(
+                    attribute.id,
+                    attribute.dictionaryId!,
+                    values[0]?.position ?? 0,
+                  )
+                }
+              >
+                {addingDictionaryId === attribute.dictionaryId
+                  ? 'Adding...'
+                  : 'Add'}
+              </button>
+
+              {dictionaryValueErrors[attribute.dictionaryId] && (
+                <p className="error-message">
+                  {dictionaryValueErrors[attribute.dictionaryId]}
+                </p>
+              )}
+            </div>
+          )}
+
           {attribute.multiValue && (
             <button
               type="button"
@@ -666,7 +805,6 @@ function ProductsPage() {
       )
     })
   }
-
 
   return (
     <div>
@@ -980,7 +1118,6 @@ function ProductsPage() {
         <>
           <div className="table-container">
             <table className="products-table">
-              
               <thead>
                 <tr>
                   <th>Product name</th>
@@ -1060,7 +1197,6 @@ function ProductsPage() {
                   )
                 })}
               </tbody>
-
             </table>
           </div>
 
