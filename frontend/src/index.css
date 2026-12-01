@@ -17,3 +17,33 @@ body {
   min-width: 320px;
   min-height: 100vh;
 }
+
+/* MANAGEMENT TABLES */
+
+.management-table-container {
+  overflow-x: auto;
+}
+
+.management-table-container .products-table {
+  min-width: 760px;
+  table-layout: auto;
+}
+
+.management-table-container .products-table th:first-child,
+.management-table-container .products-table td:first-child {
+  width: auto;
+  min-width: 180px;
+  padding-left: 16px;
+  padding-right: 16px;
+  text-align: left;
+}
+
+.management-table-container .products-table th,
+.management-table-container .products-table td {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.management-table-container .products-table td:last-child {
+  white-space: nowrap;
+}

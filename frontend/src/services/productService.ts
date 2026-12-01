@@ -139,6 +139,13 @@ export const productService = {
     })
   },
 
+  getAvailableBulkAttributes(productIds: string[]): Promise<string[]> {
+    return apiRequest<string[]>('/products/bulk-update/available-attributes', {
+      method: 'POST',
+      body: JSON.stringify(productIds),
+    })
+  },
+
   bulkUpdate(
     data: BulkUpdateProductsRequest,
   ): Promise<BulkUpdateProductsResponse> {

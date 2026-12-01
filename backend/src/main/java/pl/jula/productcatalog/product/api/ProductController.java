@@ -1,4 +1,3 @@
-
 package pl.jula.productcatalog.product.api;
 
 import jakarta.validation.Valid;
@@ -14,6 +13,7 @@ import pl.jula.productcatalog.product.api.dto.RenameProductRequest;
 import pl.jula.productcatalog.product.api.dto.UpdateProductAttributeValuesRequest;
 import pl.jula.productcatalog.product.api.mapper.ProductApiMapper;
 
+import pl.jula.productcatalog.product.application.BulkProductAttributeService;
 import pl.jula.productcatalog.product.application.BulkProductUpdateService;
 import pl.jula.productcatalog.product.application.ProductListItem;
 import pl.jula.productcatalog.product.application.ProductPage;
@@ -32,15 +32,18 @@ public class ProductController {
 
     private final ProductService productService;
     private final BulkProductUpdateService bulkProductUpdateService;
+    private final BulkProductAttributeService bulkProductAttributeService;
     private final ProductApiMapper mapper;
 
     public ProductController(
             ProductService productService,
             BulkProductUpdateService bulkProductUpdateService,
+            BulkProductAttributeService bulkProductAttributeService,
             ProductApiMapper mapper
     ) {
         this.productService = productService;
         this.bulkProductUpdateService = bulkProductUpdateService;
+        this.bulkProductAttributeService = bulkProductAttributeService;
         this.mapper = mapper;
     }
 
@@ -155,6 +158,13 @@ public class ProductController {
     @PostMapping("/{id}/activate")
     public ProductResponse activate(@PathVariable UUID id) {
         return mapper.toResponse(productService.activate(id));
+    }
+
+    @PostMapping("/bulk-update/available-attributes")
+    public List<UUID> getAvailableBulkAttributes(
+            @RequestBody List<UUID> productIds
+    ) {
+        return bulkProductAttributeService.getCommonAttributeIds(productIds);
     }
 
     @PostMapping("/bulk-update")

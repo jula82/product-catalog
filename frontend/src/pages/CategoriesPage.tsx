@@ -1,137 +1,34 @@
 
-import { useEffect, useState } from 'react'
-import { attributeService } from '../services/attributeService'
-import { categoryService } from '../services/categoryService'
-import type { Attribute } from '../types/attribute'
-import type { Category } from '../types/category'
+import { useCategoriesPage } from '../hooks/useCategoriesPage'
 
 function CategoriesPage() {
-  const [categories, setCategories] = useState<Category[]>([])
-  const [attributes, setAttributes] = useState<Attribute[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  const [showForm, setShowForm] = useState(false)
-  const [saving, setSaving] = useState(false)
-
-  const [name, setName] = useState('')
-  const [parentId, setParentId] = useState('')
-
-  const [selectedCategoryId, setSelectedCategoryId] = useState('')
-  const [selectedAttributeId, setSelectedAttributeId] = useState('')
-  const [assigning, setAssigning] = useState(false)
-
-  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null)
-  const [editedName, setEditedName] = useState('')
-  const [renaming, setRenaming] = useState(false)
-
-  async function loadData() {
-    try {
-      setLoading(true)
-      setError(null)
-
-      const [categoryData, attributeData] = await Promise.all([
-        categoryService.getAll(),
-        attributeService.getAll(),
-      ])
-
-      setCategories(categoryData)
-      setAttributes(attributeData)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load data.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    void loadData()
-  }, [])
-
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-
-    try {
-      setSaving(true)
-      setError(null)
-
-      await categoryService.create({
-        name: name.trim(),
-        parentId: parentId || null,
-      })
-
-      setName('')
-      setParentId('')
-      setShowForm(false)
-
-      await loadData()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create category.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function handleAssignAttribute(
-    event: React.FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault()
-
-    if (!selectedCategoryId || !selectedAttributeId) return
-
-    try {
-      setAssigning(true)
-      setError(null)
-
-      await categoryService.assignAttribute(
-        selectedCategoryId,
-        selectedAttributeId,
-      )
-
-      setSelectedAttributeId('')
-      await loadData()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to assign attribute.')
-    } finally {
-      setAssigning(false)
-    }
-  }
-
-  function startEditing(category: Category) {
-    setEditingCategoryId(category.id)
-    setEditedName(category.name)
-  }
-
-  async function handleRename(
-    event: React.FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault()
-
-    if (!editingCategoryId || !editedName.trim()) return
-
-    try {
-      setRenaming(true)
-      setError(null)
-
-      await categoryService.rename(editingCategoryId, editedName.trim())
-
-      setEditingCategoryId(null)
-      setEditedName('')
-      await loadData()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to rename category.')
-    } finally {
-      setRenaming(false)
-    }
-  }
-
-  const selectedCategory = categories.find(
-    (category) => category.id === selectedCategoryId,
-  )
-
-  const availableAttributes = attributes.filter(
-    (attribute) => !selectedCategory?.attributeIds.includes(attribute.id),
-  )
+  const {
+    categories,
+    loading,
+    error,
+    showForm,
+    setShowForm,
+    saving,
+    name,
+    setName,
+    parentId,
+    setParentId,
+    selectedCategoryId,
+    setSelectedCategoryId,
+    selectedAttributeId,
+    setSelectedAttributeId,
+    assigning,
+    editingCategoryId,
+    editedName,
+    setEditedName,
+    renaming,
+    availableAttributes,
+    handleSubmit,
+    handleAssignAttribute,
+    startEditing,
+    cancelEditing,
+    handleRename,
+  } = useCategoriesPage()
 
   return (
     <div>
@@ -255,7 +152,7 @@ function CategoriesPage() {
       )}
 
       {!loading && categories.length > 0 && (
-        <div className="table-container">
+        <div className="table-container management-table-container">
           <table className="products-table">
             <thead>
               <tr>
@@ -280,7 +177,9 @@ function CategoriesPage() {
                           <input
                             type="text"
                             value={editedName}
-                            onChange={(event) => setEditedName(event.target.value)}
+                            onChange={(event) =>
+                              setEditedName(event.target.value)
+                            }
                             maxLength={150}
                             required
                             autoFocus
@@ -295,7 +194,7 @@ function CategoriesPage() {
                           <button
                             type="button"
                             className="button"
-                            onClick={() => setEditingCategoryId(null)}
+                            onClick={cancelEditing}
                             disabled={renaming}
                           >
                             Cancel

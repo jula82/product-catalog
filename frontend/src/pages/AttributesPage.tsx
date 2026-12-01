@@ -1,115 +1,32 @@
 
-import { useEffect, useState } from 'react'
-import { attributeService } from '../services/attributeService'
-import { dictionaryService } from '../services/dictionaryService'
-import type { Attribute, AttributeType } from '../types/attribute'
-import type { Dictionary } from '../types/dictionary'
+import { useAttributesPage } from '../hooks/useAttributesPage'
 
 function AttributesPage() {
-  const [attributes, setAttributes] = useState<Attribute[]>([])
-  const [dictionaries, setDictionaries] = useState<Dictionary[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  const [showCreateForm, setShowCreateForm] = useState(false)
-  const [editingAttribute, setEditingAttribute] = useState<Attribute | null>(null)
-
-  const [code, setCode] = useState('')
-  const [name, setName] = useState('')
-  const [type, setType] = useState<AttributeType>('TEXT')
-  const [required, setRequired] = useState(false)
-  const [multiValue, setMultiValue] = useState(false)
-  const [dictionaryId, setDictionaryId] = useState('')
-  const [saving, setSaving] = useState(false)
-
-  async function loadData() {
-    try {
-      setLoading(true)
-      setError(null)
-
-      const [attributeData, dictionaryData] = await Promise.all([
-        attributeService.getAll(),
-        dictionaryService.getAll(),
-      ])
-
-      setAttributes(attributeData)
-      setDictionaries(dictionaryData)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load data.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    void loadData()
-  }, [])
-
-  function resetForm() {
-    setShowCreateForm(false)
-    setEditingAttribute(null)
-    setCode('')
-    setName('')
-    setType('TEXT')
-    setRequired(false)
-    setMultiValue(false)
-    setDictionaryId('')
-    setError(null)
-  }
-
-  function startCreating() {
-    resetForm()
-    setShowCreateForm(true)
-  }
-
-  function startEditing(attribute: Attribute) {
-    resetForm()
-    setEditingAttribute(attribute)
-    setCode(attribute.code)
-    setName(attribute.name)
-    setType(attribute.type)
-    setRequired(attribute.required)
-    setMultiValue(attribute.multiValue)
-    setDictionaryId(attribute.dictionaryId ?? '')
-  }
-
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-
-    if (type === 'DICTIONARY' && !dictionaryId) {
-      setError('Select a dictionary for this attribute.')
-      return
-    }
-
-    try {
-      setSaving(true)
-      setError(null)
-
-      const data = {
-        name: name.trim(),
-        type,
-        required,
-        multiValue,
-        dictionaryId: type === 'DICTIONARY' ? dictionaryId : null,
-      }
-
-      if (editingAttribute) {
-        await attributeService.update(editingAttribute.id, data)
-      } else {
-        await attributeService.create({
-          ...data,
-          code: code.trim().toUpperCase(),
-        })
-      }
-
-      resetForm()
-      await loadData()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save attribute.')
-    } finally {
-      setSaving(false)
-    }
-  }
+  const {
+    attributes,
+    dictionaries,
+    loading,
+    error,
+    showCreateForm,
+    editingAttribute,
+    code,
+    setCode,
+    name,
+    setName,
+    type,
+    setType,
+    required,
+    setRequired,
+    multiValue,
+    setMultiValue,
+    dictionaryId,
+    setDictionaryId,
+    saving,
+    resetForm,
+    startCreating,
+    startEditing,
+    handleSubmit,
+  } = useAttributesPage()
 
   const formVisible = showCreateForm || editingAttribute !== null
 
@@ -134,7 +51,11 @@ function AttributesPage() {
 
       {formVisible && (
         <form className="product-form" onSubmit={handleSubmit}>
-          <h2>{editingAttribute ? `Edit attribute: ${editingAttribute.code}` : 'New attribute'}</h2>
+          <h2>
+            {editingAttribute
+              ? `Edit attribute: ${editingAttribute.code}`
+              : 'New attribute'}
+          </h2>
 
           {!editingAttribute && (
             <label>
@@ -167,7 +88,7 @@ function AttributesPage() {
             <select
               value={type}
               onChange={(event) => {
-                setType(event.target.value as AttributeType)
+                setType(event.target.value as typeof type)
                 setDictionaryId('')
               }}
             >
@@ -224,7 +145,11 @@ function AttributesPage() {
               (type === 'DICTIONARY' && !dictionaryId)
             }
           >
-            {saving ? 'Saving...' : editingAttribute ? 'Save changes' : 'Create attribute'}
+            {saving
+              ? 'Saving...'
+              : editingAttribute
+                ? 'Save changes'
+                : 'Create attribute'}
           </button>
 
           <button
@@ -248,7 +173,7 @@ function AttributesPage() {
       )}
 
       {!loading && attributes.length > 0 && (
-        <div className="table-container">
+        <div className="table-container management-table-container">
           <table className="products-table">
             <thead>
               <tr>
